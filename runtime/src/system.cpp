@@ -29,7 +29,12 @@
 #include "ps2/state.hpp"
 #include "ps2/snapshot.hpp"
 #include "ps2/state_request.hpp"
+#include <fstream>
+#include <map>
+#include <memory>
+#include <queue>
 #include "ps2/system.hpp"
+#include "ps2/inflate.hpp"
 #include "ps2/video.hpp"
 
 #ifdef __EMSCRIPTEN__
@@ -47,7 +52,6 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
-#include <fstream>
 #include <cstdlib>
 #include <filesystem>
 #include <iterator>
@@ -57,7 +61,6 @@
 #include <condition_variable>
 #include <ctime>
 #include <initializer_list>
-#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -101,6 +104,21 @@ void service();
 void finish();
 void on_present(const gs::DisplayRegs &regs);
 std::string card_note(const std::filesystem::path &state_file);
+}
+namespace gvs {  // Gradius V's save states (gv_saves.inc)
+bool tick();
+void service();
+void begin();
+}
+namespace gvr {  // Gradius V's replays (gv_replay.inc)
+void pads_hook(PadSample (&pads)[kPads], unsigned &apply);
+bool tick();
+void service();
+void note_ships();
+void saved(const std::filesystem::path &file);
+void loaded(const std::filesystem::path &file);
+void written_out();
+void finish();
 }
 
 namespace {
@@ -262,6 +280,7 @@ void latch_pads() {
         g_pad_dirty = 0;
     }
     quick::pads_hook(pads, apply);
+    gvr::pads_hook(pads, apply);
     for (int p = 0; p < pad_count(); ++p) {
         if (!(apply & (1u << p))) continue;
         iop::sio2::set_buttons(p, pads[p].buttons);
@@ -428,6 +447,27 @@ void path1_vblank_hand_on();
 void vblank();
 void predict();
 
+// Low lag (lowlag.hpp). At a V-blank the present, the wait for the clock and the pad sample are put off until the game reads its pad,
+// which it does right after its frame wait: by then the V-blank handler has flipped the finished picture, so that one is shown, and
+// the pad is sampled after the wait instead of before it. A field in which the game does not read the pad is served at the next V-blank.
+bool g_lowlag_pending = false;   // this field's present and wait are still to do
+std::uint64_t g_lowlag_seen = 0; // the last field with a pad read
+int g_lowlag_force = -1;         // a replay plays the way it was recorded: 0 or 1
+bool lowlag_on() {
+    static const bool on = [] {
+        const std::string v = os::env("PS2_LOW_LAG");
+        const bool set = v != "0";  // on unless PS2_LOW_LAG=0 asks for the original lag
+        if (set) std::fprintf(stderr, "[lowlag] on\n");
+        return set;
+    }();
+    return g_lowlag_force < 0 ? on : g_lowlag_force != 0;
+}
+void lowlag_present() {
+    g_lowlag_pending = false;
+    if (!g_options.frames_dir.empty() && frame_capture_requested(g_frames)) dump_frame();
+    if (g_options.on_vblank) g_options.on_vblank();
+}
+
 void start_vblank_interrupts() {
     hw::vblank_start();
     iop::vblank(true);
@@ -436,6 +476,7 @@ void start_vblank_interrupts() {
 }
 
 void vblank() {
+    if (g_lowlag_pending) lowlag_present();
     ++g_frames;
     if (g_options.netplay_frame) g_rollback_yield = true;
     if (snapshot::speculating()) {
@@ -574,16 +615,21 @@ void vblank() {
     ee::live::frame_tick();   // code windows that settled are translated in the background, finished libraries come in here (docs/gvz.md)
     path1_vblank_fence();
     if (g_options.run_ahead && !g_halted && !g_options.netplay_frame) predict();
-    if (g_options.on_vblank && !g_rollback_replay) g_options.on_vblank();
+    const bool put_off = lowlag_on() && g_lowlag_seen + 4 > g_frames && !g_options.run_ahead && !g_options.netplay_frame;
+    gs::set_after_blank(put_off);
+    if (put_off) g_lowlag_pending = true;
+    else if (g_options.on_vblank && !g_rollback_replay) g_options.on_vblank();
     path1_vblank_hand_on();
     if (!g_options.netplay_frame) iop::sio2::flush_cards();
     if (g_options.trace_iop_modules && g_frames % 25 == 0) std::fprintf(stderr, "[frame] %llu prims %llu\n", static_cast<unsigned long long>(g_frames), static_cast<unsigned long long>(gs::primitives_drawn()));
-    if (!g_rollback_replay && !g_options.frames_dir.empty() && frame_capture_requested(g_frames)) dump_frame();
+    if (!put_off && !g_rollback_replay && !g_options.frames_dir.empty() && frame_capture_requested(g_frames)) dump_frame();
     g_preview.ready = false;
     start_vblank_interrupts();
     if (!g_options.netplay_frame && g_options.max_frames && g_frames >= g_options.max_frames) halt("frame limit reached");
     if (!g_options.netplay_frame) {
         if (g_options.save_state_frame && g_frames == g_options.save_state_frame) g_state_request = g_file_state_request = true;
+        if (gvr::tick()) g_state_request = true;
+        if (gvs::tick()) g_state_request = true;
         if (quick::vblank_tick()) g_state_request = true;  // F5, F8 or F9 was pressed: served at the same safe point
     }
     schedule(hw::kEventVblank, now() + frame_cycles(g_frames), vblank);
@@ -924,6 +970,8 @@ bool load_state(const std::string &path) {
 
 #ifndef __EMSCRIPTEN__
 #include "quick_keys.inc"
+#include "gv_replay.inc"
+#include "gv_saves.inc"
 #else
 namespace quick {
 void pads_hook(PadSample (&)[kPads], unsigned &) {}
@@ -1556,7 +1604,11 @@ int run() {
                 g_file_state_request = false;
                 save_state(g_options.save_state_path);
             }
-            if (!g_options.netplay_frame) quick::service();
+            if (!g_options.netplay_frame) {
+                quick::service();
+                gvs::service();
+                gvr::service();
+            }
         }
         if (g_options.netplay_frame) {
             if (!run_window_checked() && !g_halted) halt("Netplay synchronization failed.");
@@ -1565,6 +1617,7 @@ int run() {
         step(c);
     }
     snapshot::discard();
+    gvr::finish();
     quick::finish();  // a quick save or a report that is still being written to the disk
     kernel::dump();
     iop::dump();
@@ -1886,6 +1939,40 @@ void set_pad_connected(int pad, bool connected) {
 }
 // For tests without a running emulation (host/pad_test.cpp): take over the host's pad state now, as the next frame boundary would.
 void latch_pads_now() { latch_pads(); }
+
+// PS2_GV_MUSIC=0 and PS2_GV_STAGES=1 set them for a run without a window (tests); a window takes them from keys.ini.
+static std::atomic<bool> g_gv_music{os::env("PS2_GV_MUSIC") != "0"}, g_gv_all_stages{os::env("PS2_GV_STAGES") == "1"};
+void gv_set_music(bool on) { g_gv_music.store(on, std::memory_order_relaxed); }
+void gv_set_all_stages(bool on) { g_gv_all_stages.store(on, std::memory_order_relaxed); }
+std::uint32_t gv_music(std::uint32_t volume) { return g_gv_music.load(std::memory_order_relaxed) ? volume : 0u; }
+// Only the menu sees these: loop 8 (the game's difficulty stops rising there), stage 8, its last area. The saved progress stays as it is.
+std::uint64_t gv_progress(std::uint64_t saved, int which) {
+    static const std::uint64_t kAll[3] = {7, 7, 3};
+    if (!g_gv_all_stages.load(std::memory_order_relaxed)) return saved;
+    return which == 0 ? std::max(saved, kAll[0]) : kAll[which];
+}
+
+// Called by the translated scePadRead, before it copies the pad driver's buffer (a0 port, a1 slot). `pads` is the library's table (28
+// bytes a slot, 112 a port, the buffer's address first), `ahead` the engine's word for how many frames the game may run ahead.
+void lowlag_pad_read(Cpu &c, std::uint32_t pads, std::uint32_t ahead) {
+    if (snapshot::speculating()) return;
+    const std::uint32_t port = c.r[4].w[0], slot = c.r[5].w[0];
+    if (port > 1 || slot) return;
+    if (!port) gvr::note_ships();
+    if (!lowlag_on()) return;
+    if (!port) {
+        g_lowlag_seen = g_frames;
+        if (g_lowlag_pending) {
+            lowlag_present();
+            apply_presses();
+            latch_pads();
+        } else if (gv_replay_playing()) latch_pads();  // what the player pressed late in this frame
+        st32(ahead, 1);
+    }
+    const std::uint32_t buffer = ld32(pads + port * 112u) & 0x01FFFFFFu;
+    if (!buffer || buffer + 256u > kRamSize) return;
+    for (std::uint32_t half = 0; half < 256u; half += 128u) iop::sio2::refresh_read(static_cast<int>(port), g_ram + buffer + half);
+}
 std::uint16_t pad_rumble(int pad) {
     if (g_options.netplay_frame && g_options.netplay_player == 2 && pad == 0) return iop::sio2::rumble(1);
     return iop::sio2::rumble(pad);

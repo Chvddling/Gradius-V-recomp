@@ -2,7 +2,7 @@
 
 // The quick menu (F1, or Select then Start / Guide on a controller): a panel drawn over the game picture in the window, while the game
 // waits. This file only knows the entries, the highlight and how the panel looks; host/window.cpp opens it, holds the game, feeds it the
-// keys and does what an entry asks for. The panel is a picture made here on the CPU (a built-in 5 x 8 pixel font, our own), which the
+// keys and does what an entry asks for. The panel is a picture made here on the CPU (a built-in line font, our own), which the
 // window lays over the game's picture: the WebGPU present pass (runtime/src/gs/gpu/overlay.hpp) or the SDL renderer. The game itself,
 // its saved pictures and its save states never see it.
 
@@ -21,7 +21,15 @@ enum class Command {
     key_edit,           // controls page: the highlighted cell waits for input (capturing() is true)
     key_defaults,       // controls page: confirmed restore defaults from modal popup
     sound,              // the main menu's entry that opens the Sound page (the menu switches page by itself)
-    volume, mute, mute_background, sound_device, sound_slow,  // the Sound page's rows
+    volume, mute, music, mute_background, sound_device, sound_slow,  // the Sound page's rows
+    all_stages,         // Gradius V: Stage Select offers everything
+    rank_meter,         // Gradius V: the rank drawn over the picture
+    view_page,          // Gradius V: the main menu's entry that opens the Hitbox and shots page
+    yellow_shots, hitbox, hitbox_hue, hitbox_saturation, hitbox_brightness, hitbox_transparency,  // its rows
+    replays,            // Gradius V: the main menu's entry that opens the Replays page
+    replay_play, replay_stop, replay_delete,  // the Replays page
+    saves,              // Gradius V: the main menu's entry that opens the Save states page
+    save_new, save_bind, save_load, save_name, save_named, save_delete,  // its rows, what can be done with a state, the end of naming
     lobby, lobby_host, lobby_refresh, lobby_join, lobby_back, lobby_incompatible, lobby_full
 };
 
@@ -74,7 +82,20 @@ struct Values {
     std::vector<LobbyRoom> lobby_rooms;
     // the Sound page
     int volume = 100;              // percent
-    bool mute = false, mute_background = false;
+    bool mute = false, mute_background = false, music = true, all_stages = true, rank_meter = true;
+    bool yellow_shots = true, hitbox = true;
+    int hitbox_hue = 0, hitbox_saturation = 100, hitbox_brightness = 100, hitbox_transparency = 0;
+    std::uint32_t hitbox_color = 0;  // as it is drawn, red in the low byte
+    struct SaveRow {
+        std::string name, stage, score, date;
+        bool active = false;       // the load button's
+    };
+    std::vector<SaveRow> saves;    // the Save states page, the newest first
+    int saves_most = 100;
+    std::string save_note;         // what happened last
+    std::string load_bind, load_key, load_name;  // "F8 / R3", "F8", the load button's state ("" none)
+    std::vector<std::string> replays;  // the Replays page: a line for each, the newest first
+    bool replay_on = false;        // one plays now
     std::string sound_device;      // what plays now: "System default", "Speakers (USB Audio)"
     bool device_locked = false;    // SDL_AUDIO_DEVICE_NAME is set
     bool sound_as_it_comes = false;
@@ -109,6 +130,30 @@ public:
     void set_picture_entries(bool usable);
     void set_bilinear_entry(bool usable);  // the look uses the filter (soft and crisp; the sharp looks enlarge in another way); else the entry is dim
     void set_renderer_entry(bool usable) { renderer_entry_ = usable; }  // the program has two renderers; else the entry is dim
+    // --- the Replays page: a scrolling list ("Stop the replay" above it while one plays, "Back" below it) ---
+    void open_replays();                       // the page by itself (F4)
+    bool on_replays_page() const { return page_ == Page::replays; }
+    void set_replays(int count, bool playing);
+    int replay_index() const { const int i = selected_ - (replay_on_ ? 1 : 0); return i >= 0 && i < replay_rows_ ? i : -1; }
+    Command ask_delete();                      // Delete / Square: the first time it only asks
+    // --- the Save states page: "Save a new state", "Load button", the states, "Back"; Enter on a state opens a meter with what can be done with it ---
+    void open_saves();                         // the page by itself (F5)
+    bool on_saves_page() const { return page_ == Page::saves; }
+    void set_saves(int count);
+    void show_save(int index);                 // moves the highlight there
+    int save_index() const { const int i = selected_ - 2; return i >= 0 && i < save_rows_ ? i : -1; }
+    bool asks_what() const { return save_action_ >= 0; }
+    // naming: letters come from the keyboard (type, erase) or from the board that a controller walks over
+    void start_naming(const std::string &name, int most);
+    bool naming() const { return naming_; }
+    void type(const std::string &letters);     // UTF-8
+    void erase();
+    const std::string &name() const { return name_; }
+    void name_step(int dx, int dy);
+    Command name_press();                      // the board's highlighted key; save_named: it is done
+    Command name_done();
+    void name_cancel() { naming_ = false; }
+    void open_keys_at(int row, CaptureColumn col);
     bool on_lobby_page() const { return page_ == Page::lobby; }
     int lobby_room_index() const { return selected_ - 2; }
     void set_lobby_rooms(int count) {
@@ -137,6 +182,7 @@ public:
     bool back();                               // from the keys or the Sound page to the main page (or closes defaults popup); false when already on main
     // --- the Sound page: the same panel, one line per setting ---
     bool on_sound_page() const { return page_ == Page::sound; }
+    bool on_view_page() const { return page_ == Page::view; }
     // The mouse on the volume's bar, as the last drawing put it: the percent under the pointer, -1 when it is not on the bar. While the
     // button is held (`dragging`) only the x counts and the ends stop it.
     int volume_at(int x, int y, bool dragging) const;
@@ -147,6 +193,14 @@ public:
     // lines ('\n' between them), each in the middle
     static void draw_note(int window_width, int window_height, const std::string &text, Picture &out);
 
+    // Over the running game: the rank (bottom left of the game's picture) and the replay's time (bottom right). `note` as draw_note, if any.
+    struct Hud {
+        bool rank = false, replay = false, fast = false, out_of_step = false;
+        float value = 0, top = 3, aim = 0;
+        std::string time;
+    };
+    static void draw_hud(int window_width, int window_height, bool wide, const Hud &hud, const std::string &note, Picture &out);
+
 private:
     bool open_ = false;
     int selected_ = 0;
@@ -155,12 +209,27 @@ private:
     bool usable(int entry) const;
     bool visible(int entry) const;
     bool quit_armed_ = false;  // Quit was chosen once; the next Enter ends the game, anything else takes it back
-    enum class Page { main, keys, sound, lobby } page_ = Page::main;
+    enum class Page { main, keys, sound, lobby, replays, view, saves } page_ = Page::main;
     int lobby_rooms_ = 0;
     int lobby_top_ = 0, lobby_shown_ = 0;
     std::vector<bool> lobby_compatible_, lobby_in_progress_;
     void fit_lobby();          // scrolls the discovered-session list around the highlighted session
     void draw_lobby(int window_width, int window_height, const Values &values, Picture &out);
+    void draw_view(int window_width, int window_height, const Values &values, Picture &out);
+    int replay_rows_ = 0, replay_top_ = 0, replay_shown_ = 10, replay_armed_ = -1;
+    bool replay_on_ = false;
+    void fit_replays();
+    void draw_replays(int window_width, int window_height, const Values &values, Picture &out);
+    int save_rows_ = 0, save_top_ = 0, save_shown_ = 10, save_action_ = -1;
+    bool save_armed_ = false, naming_ = false;
+    std::string name_;
+    int name_most_ = 28, name_x_ = 0, name_y_ = 0;
+    int cell_x_ = 0, cell_y_ = 0, cell_w_ = 0, cell_h_ = 0;  // the meter's or the board's first cell, as drawn last
+    void fit_saves();
+    void draw_saves(int window_width, int window_height, const Values &values, Picture &out);
+    void draw_naming(Picture &out, int s);
+    void open_page(Page page);
+    void draw_page(int window_width, int window_height, const Values &values, Picture &out);
     int main_selected_ = 0;    // the main page's highlight while another page is shown
     int input_mode_ = 0;       // 0 KeyboardMouse, 1 Controller
     int key_rows_ = 0, top_ = 0;  // controls page: number of binding actions, first action row shown

@@ -118,6 +118,7 @@ struct DisplayOverlay {
 
 struct DisplayRegs {
     std::uint64_t pmode, smode2, dispfb[2], display[2];
+    float mark[2][2];  // Gradius V: where the ships' hitboxes are in this picture (parts of its width and height); below 0: none
 };
 DisplayRegs display_regs();
 
@@ -133,6 +134,7 @@ bool present(const DisplayRegs &regs);
 void start_thread();
 void flush_and_wait();
 void post_present();
+void set_after_blank(bool on);
 std::uint32_t present_frame();  // the emulation frame the picture that is being presented belongs to (drawing thread)
 Rendered render_pending(const std::function<void(const DisplayRegs &)> &on_present, double budget_ms);
 double gpu_busy_ms();

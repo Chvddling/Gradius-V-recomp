@@ -47,6 +47,8 @@ constexpr Info kInfo[ActionCount] = {
     {"select", ""},
     {"roll", "roll: while it is held, the walk keys push the right stick as well, which is God of War's evade roll"},
     {"rage", "one key that presses L3 and R3 together (God of War's rage)"},
+    {"fast_forward", "Gradius V: the game runs four times as fast while it is held (a controller button can be given in the menu, Change keys)"},
+    {"load_state", "Gradius V: loads the save state that was saved or chosen last (F5 is the page with all of them; the controller's button: pad_load_state)"},
     {"help", "a key that shows the key card at once (none by default: F1 opens the quick menu, whose Keys entry shows the card)"},
     {"menu", "another key for the quick menu (none by default: F1 opens it; on a controller: hold Select, then press Start, or press the Guide button)"},
 };
@@ -188,6 +190,17 @@ std::string with_bilinear(const std::string &file_text, int mode) { return with_
 
 std::string with_volume(const std::string &file_text, int percent) { return with_line(file_text, "volume", "volume = " + std::to_string(percent)); }
 std::string with_mute(const std::string &file_text, bool on) { return with_line(file_text, "mute", std::string("mute = ") + (on ? "on" : "off")); }
+std::string with_music(const std::string &file_text, bool on) { return with_line(file_text, "music", std::string("music = ") + (on ? "on" : "off")); }
+std::string with_all_stages(const std::string &file_text, bool on) { return with_line(file_text, "allstages", std::string("all_stages = ") + (on ? "on" : "off")); }
+std::string with_rank_meter(const std::string &file_text, bool on) { return with_line(file_text, "rankmeter", std::string("rank_meter = ") + (on ? "on" : "off")); }
+std::string with_look_settings(const std::string &file_text, const Config &c) {
+    std::string t = with_line(file_text, "yellowshots", std::string("yellow_shots = ") + (c.yellow_shots ? "on" : "off"));
+    t = with_line(t, "hitbox", std::string("hitbox = ") + (c.hitbox ? "on" : "off"));
+    t = with_line(t, "hitboxhue", "hitbox_hue = " + std::to_string(c.hitbox_hue));
+    t = with_line(t, "hitboxsaturation", "hitbox_saturation = " + std::to_string(c.hitbox_saturation));
+    t = with_line(t, "hitboxbrightness", "hitbox_brightness = " + std::to_string(c.hitbox_brightness));
+    return with_line(t, "hitboxtransparency", "hitbox_transparency = " + std::to_string(c.hitbox_transparency));
+}
 std::string with_mute_background(const std::string &file_text, bool on) {
     return with_line(file_text, "muteinbackground", std::string("mute_in_background = ") + (on ? "on" : "off"));
 }
@@ -369,7 +382,7 @@ void restore_default_pad_inputs(Config &config, std::vector<int> &changed) {
 }
 
 bool is_reserved(int input) {
-    return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
+    return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F3 || input == SDL_SCANCODE_F4 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F6 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
 }
 
 Config defaults() {
@@ -392,6 +405,8 @@ Config defaults() {
     set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE});
     set(Roll, {SDL_SCANCODE_LCTRL, kMouseX1});
     set(Rage, {SDL_SCANCODE_V});
+    set(Fast, {SDL_SCANCODE_RSHIFT});
+    set(LoadState, {SDL_SCANCODE_F8});
     set(Help, {});  // H used to be the key card; it was easy to hit by mistake, F1 opens the quick menu now
     set(Menu, {});
     const auto set_pad_btn = [&](Action a, SDL_GameControllerButton b) {
@@ -409,7 +424,7 @@ Config defaults() {
     set_pad_axis(L2, SDL_CONTROLLER_AXIS_TRIGGERLEFT, PadBindKind::AxisPos);
     set_pad_axis(R2, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, PadBindKind::AxisPos);
     set_pad_btn(L3, SDL_CONTROLLER_BUTTON_LEFTSTICK);
-    set_pad_btn(R3, SDL_CONTROLLER_BUTTON_RIGHTSTICK);
+    set_pad_btn(LoadState, SDL_CONTROLLER_BUTTON_RIGHTSTICK);  // (the game has no use for R3)
     set_pad_btn(Start, SDL_CONTROLLER_BUTTON_START);
     set_pad_btn(Select, SDL_CONTROLLER_BUTTON_BACK);
     set_pad_btn(DpadUp, SDL_CONTROLLER_BUTTON_DPAD_UP);
@@ -545,12 +560,36 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             else bad("bilinear is auto, off, smooth or sharp, ignored");
             continue;
         }
+        if (name == "hitboxhue" || name == "hitboxsaturation" || name == "hitboxbrightness" || name == "hitboxtransparency") {
+            char *tail = nullptr;
+            const long v = std::strtol(value.c_str(), &tail, 10), most = name == "hitboxhue" ? 359 : name == "hitboxtransparency" ? 90 : 100;
+            const std::string rest = trim(tail);
+            if (tail == value.c_str() || !(rest.empty() || rest == "%") || v < 0 || v > most) bad(name + " is a number from 0 to " + std::to_string(most) + ", ignored");
+            else (name == "hitboxhue" ? config.hitbox_hue : name == "hitboxsaturation" ? config.hitbox_saturation : name == "hitboxbrightness" ? config.hitbox_brightness : config.hitbox_transparency) = static_cast<int>(v);
+            continue;
+        }
+        if (name == "yellowshots" || name == "hitbox") {
+            const std::string v = squash(value);
+            bool &on = name == "hitbox" ? config.hitbox : config.yellow_shots;
+            if (v == "on" || v == "yes" || v == "1") on = true;
+            else if (v == "off" || v == "no" || v == "0") on = false;
+            else bad((name == "hitbox" ? "hitbox" : "yellow_shots") + std::string(" is on or off, ignored"));
+            continue;
+        }
         if (name == "volume") {
             char *tail = nullptr;
             const long v = std::strtol(value.c_str(), &tail, 10);
             const std::string rest = trim(tail);
             if (tail == value.c_str() || !(rest.empty() || rest == "%") || v < 0 || v > 100) bad("volume is a number from 0 to 100 (percent), ignored");
             else config.volume = static_cast<int>(v);
+            continue;
+        }
+        if (name == "music" || name == "allstages" || name == "rankmeter") {
+            const std::string v = squash(value);
+            bool &on = name == "music" ? config.music : name == "rankmeter" ? config.rank_meter : config.all_stages;
+            if (v == "on" || v == "yes" || v == "1") on = true;
+            else if (v == "off" || v == "no" || v == "0") on = false;
+            else bad((name == "music" ? "music" : name == "rankmeter" ? "rank_meter" : "all_stages") + std::string(" is on or off, ignored"));
             continue;
         }
         if (name == "mute" || name == "muteinbackground") {
@@ -636,7 +675,7 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             if (!lookup(token, input)) {
                 bad("'" + token + "' is not a key or mouse button, that one is ignored");
             } else if (is_reserved(input)) {
-                bad("'" + token + "' is one of the program's own keys (F1, F2, F5, F8, F9, F11), that one is ignored");
+                bad("'" + token + "' is one of the program's own keys (F1, F2, F3, F4, F5, F6, F9, F11), that one is ignored");
             } else if (std::find(inputs.begin(), inputs.end(), input) == inputs.end()) {
                 inputs.push_back(input);
             }
@@ -646,6 +685,12 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
             continue;
         }
         config.inputs[it->second] = inputs;
+    }
+    // the load button's default gives way to what the file gives the same button or key
+    for (int a = 0; a < ActionCount; ++a) {
+        if (a == LoadState) continue;
+        if (config.pad_inputs[a].kind != PadBindKind::None && config.pad_inputs[a] == config.pad_inputs[LoadState]) config.pad_inputs[LoadState] = PadBind{};
+        for (int input : config.inputs[a]) std::erase(config.inputs[LoadState], input);
     }
 }
 
@@ -671,7 +716,7 @@ std::string default_file_text() {
         "# Keys are written the English way: Space, Enter, Esc, Tab, Left Shift, Left Ctrl, Backspace, Up, Down, A, B, 1, 2, ...\n"
         "# and mean the place on the keyboard, whatever is printed there: on a German keyboard 'Z' is the key labelled Y.\n"
         "# Mouse: Left Mouse, Right Mouse, Middle Mouse, Mouse X1 and Mouse X2 (the two side buttons), Wheel Up, Wheel Down.\n"
-        "# F1, F2, F5, F8, F9 and F11 belong to the program (quick menu, picture look, quick save, quick load, problem report,\n"
+        "# F1, F2, F3, F4, F5, F6, F9 and F11 belong to the program (quick menu, picture look, rank, replays, save states, hitbox, problem report,\n"
         "# full screen). On some laptops they need the Fn key: Fn + F1 opens the quick menu.\n"
         "# A line that cannot be read is ignored and written to the log (logs folder); the rest still works.\n"
         "\n";
@@ -727,6 +772,14 @@ std::string default_file_text() {
         "# PS2_AUDIO_STRETCH, when it is set, wins over that line.\n"
         "# volume = 100\n"
         "# mute = off\n"
+        "# Gradius V: music (off leaves the sound effects) and all_stages (Stage Select offers everything); both are in the menu (F1).\n"
+        "# music = on\n"
+        "# all_stages = on\n"
+        "# rank_meter = on\n"
+        "# The small grey shots in yellow, and the dot on the ship's hitbox (hue 0 to 359, the others 0 to 100 percent):\n"
+        "# yellow_shots = on\n"
+        "# hitbox = on\n"
+        "# hitbox_hue = 0\n"
         "# mute_in_background = off\n"
         "# sound_device = default\n"
         "# sound_when_slow = stretched\n"
@@ -756,14 +809,17 @@ std::string card_text(const Config &c) {
     line("L2 (magic)", list(c, L2));
     line("R2 (sub-weapon)", list(c, R2));
     line("Rage (L3 and R3 together)", list(c, Rage));
+    line("Fast forward (hold)", list(c, Fast));
+    line("Load state", list(c, LoadState));
     line("Start (pause, press start)", list(c, Start));
     line("Select", list(c, Select));
     line("D-pad (menus)", list(c, DpadUp) + ", " + list(c, DpadDown) + ", " + list(c, DpadLeft) + ", " + list(c, DpadRight));
     line("L3, R3 (sticks pressed in)", list(c, L3) + ", " + list(c, R3));
-    t += "\nF1: the quick menu (save, load, picture look, resolution, full screen, sound, show or change keys, quit)";
+    t += "\nF1: the quick menu (save states, replays, picture look, resolution, full screen, sound, show or change keys, quit)";
     if (!c.inputs[Menu].empty()) t += "; also " + list(c, Menu);
     t += "\nOn a controller: hold Select, then press Start (or press the Guide button)\n";
-    t += "F5 quick save   F8 quick load   F9 something is wrong   F11 full screen\n";
+    t += "F3 rank meter   F4 replays   F6 hitbox\n";
+    t += "F5 save states   F9 something is wrong   F11 full screen\n";
     t += "F2 picture look, now: " + std::string(look_name(c.look < 0 ? kDefaultLook : c.look)) + " (sharp + smooth edges, sharp, crisp, crisp + smooth edges, soft, soft + smooth edges)\n";
     t += "On some laptops the F keys need the Fn key held down: Fn + F1 opens the quick menu. The buttons below work without Fn.\n";
     if (!c.inputs[Help].empty()) t += "This card at once: " + list(c, Help) + "\n";
@@ -774,7 +830,7 @@ const char *action_label(int action) {
     static const char *const labels[kChangeableCount] = {
         "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
         "Right stick Up", "Right stick Down", "Right stick Left", "Right stick Right", "Cross", "Circle", "Square", "Triangle",
-        "L1", "R1", "L2", "R2", "L3", "R3", "Start", "Select", "Roll", "Rage (L3 + R3)"};
+        "L1", "R1", "L2", "R2", "L3", "R3", "Start", "Select", "Roll", "Rage (L3 + R3)", "Fast forward", "Load state"};
     return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
 }
 

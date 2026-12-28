@@ -16,6 +16,7 @@
 #include "ps2/snapshot.hpp"
 #include "ps2/state.hpp"
 #include "ps2/system.hpp"
+#include "gpu/overlay.hpp"
 #include "ps2/video.hpp"
 
 #include <algorithm>
@@ -759,6 +760,8 @@ static void frame_stats(const Backend *b) {
     frames = 0, chip = 0, cpu = cpu_now, last = now;
 }
 
+static bool g_after_blank = false;  // low lag: the present comes after the blank it belongs to, not before the next one
+void set_after_blank(bool on) { g_after_blank = on; }
 static bool g_backend_vsynced = false;  // the picture of the coming vertical blank is made already (a present or a read picture just before it)
 
 // The renderer makes (and, with a window, shows) a picture once per vertical blank: at the present or the read of the picture right before
@@ -1077,6 +1080,37 @@ void transfer(const State &s, std::uint64_t dir) {
 
 }
 
+// Gradius V's common shot is a small diamond of four plain triangles in three greys (FF, 7F and 3F), about 7 points from its middle to a
+// tip, on the plane the ship flies in. It is hard to see on the grey stages; here it is drawn in yellows. Only the colour that is drawn
+// changes: the game does not notice.
+static bool yellow_shot(const State &s, Vertex (&v)[3]) {
+    const std::uint64_t attr = s.prmodecont & 1u ? s.prim : s.prmode;
+    if (attr & 0x50u) return false;  // textured or blended
+    const std::uint32_t grey = s.queue[0].r;
+    if (grey != 0xFF && grey != 0x7F && grey != 0x3F) return false;
+    for (int i = 0; i < 3; ++i) {
+        const Vertex &p = s.queue[i];
+        if (p.r != grey || p.g != grey || p.b != grey || p.z != s.queue[0].z) return false;
+    }
+    // a right angle in the middle, its legs along the axes, 4 to 12 points long
+    bool corner = false;
+    for (int i = 0; i < 3 && !corner; ++i) {
+        const Vertex &m = s.queue[i], &a = s.queue[(i + 1) % 3], &b = s.queue[(i + 2) % 3];
+        const auto leg = [](int d) { d = d < 0 ? -d : d; return d >= 4 * 16 && d <= 12 * 16; };
+        const int ax = static_cast<int>(a.x) - static_cast<int>(m.x), ay = static_cast<int>(a.y) - static_cast<int>(m.y), bx = static_cast<int>(b.x) - static_cast<int>(m.x),
+                  by = static_cast<int>(b.y) - static_cast<int>(m.y);
+        corner = (ax == 0 && by == 0 && leg(ay) && leg(bx)) || (ay == 0 && bx == 0 && leg(ax) && leg(by));
+    }
+    if (!corner) return false;
+    for (int i = 0; i < 3; ++i) {
+        v[i] = s.queue[i];
+        v[i].r = 0xFF;
+        v[i].g = grey == 0xFF ? 0xFF : grey == 0x7F ? 0xDC : 0xAA;
+        v[i].b = grey == 0xFF ? 0x78 : 0x00;
+    }
+    return true;
+}
+
 // Inlined into the PACKED run (write_packed_run): as a call of its own it cost the ship about 0.15 ms of the drawing thread a frame.
 [[gnu::always_inline]] static inline void kick(bool draw) {
     State &s = g_state;
@@ -1085,9 +1119,11 @@ void transfer(const State &s, std::uint64_t dir) {
     if (s.count < needed) return;
     if (draw) {
         if (!trace::any() || trace::draw(s, needed)) {
-            if (cpu_raster()) raster::draw(s, s.queue, needed);
+            Vertex shot[3];
+            Vertex *const from = prim == 3 && gv_yellow_shots() && yellow_shot(s, shot) ? shot : s.queue;
+            if (cpu_raster()) raster::draw(s, from, needed);
 #ifdef PS2_GPU
-            if (gpu_on()) gpu::draw(s, s.queue, needed);
+            if (gpu_on()) gpu::draw(s, from, needed);
 #endif
         }
         ++g_primitives;
@@ -2209,7 +2245,7 @@ void vblank(bool start) {
         g_vblank_at = now();
         g_odd_field = !g_odd_field;
         raise(8);
-        if (backend_on()) {
+        if (backend_on() && !g_after_blank) {
             const PrivRegs regs = priv_regs(g_odd_field);
             if (queue::active()) queue::post(queue::kRegisters, 0, 0, &regs, sizeof regs);
             else if (const Backend *b = backend()) {
@@ -2276,13 +2312,20 @@ double gpu_busy_ms() {
 #endif
 }
 
-DisplayRegs display_regs() { return DisplayRegs{g_pmode, g_smode2, {g_dispfb[0], g_dispfb[1]}, {g_display[0], g_display[1]}}; }
+DisplayRegs display_regs() {
+    DisplayRegs r{g_pmode, g_smode2, {g_dispfb[0], g_dispfb[1]}, {g_display[0], g_display[1]}, {{-1.0f, -1.0f}, {-1.0f, -1.0f}}};
+    gv_marks(r.mark);
+    return r;
+}
 
 bool present() { return present(display_regs()); }
 
 bool present(const DisplayRegs &r) {
     if (const Backend *b = backend()) {
-        if (!queue::active()) backend_vsync(*b, priv_regs(!g_odd_field));  // with threads the registers came through the queue (kRegisters)
+        if (!queue::active()) {
+            backend_vsync(*b, priv_regs(g_odd_field == g_after_blank));
+            if (g_after_blank) g_backend_vsynced = false;
+        }  // with threads the registers came through the queue (kRegisters)
         return true;
     }
 #ifdef PS2_GPU
@@ -2295,6 +2338,7 @@ bool present(const DisplayRegs &r) {
     if (!width || !height || width > 2048 || height > 2048) return true;
     const gpu::DisplaySource src{(static_cast<std::uint32_t>(fb) & 0x1FFu) * 32, static_cast<std::uint32_t>(fb >> 9) & 0x3Fu, static_cast<std::uint32_t>(fb >> 15) & 0x1Fu,
                                  static_cast<std::uint32_t>(fb >> 32) & 0x7FFu, static_cast<std::uint32_t>(fb >> 43) & 0x7FFu, width, height, (r.smode2 & 3u) == 3u, display_overlay(r.pmode, r.smode2, r.dispfb[0], r.display[0], r.display[1])};
+    gpu::set_marks(r.mark);
     return gpu::present(src);
 #else
     return false;
@@ -2305,7 +2349,10 @@ bool display(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32
 
 bool display(const DisplayRegs &r, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) {
     if (const Backend *b = backend()) {
-        if (!queue::active()) backend_vsync(*b, priv_regs(!g_odd_field));
+        if (!queue::active()) {
+            backend_vsync(*b, priv_regs(g_odd_field == g_after_blank));
+            if (g_after_blank) g_backend_vsynced = false;
+        }
         return b->picture(rgba, width, height);
     }
     const int circuit = (r.pmode & 2u) ? 1 : (r.pmode & 1u) ? 0 : -1;
@@ -2444,14 +2491,14 @@ std::uint32_t present_frame() { return g_present_frame; }
 void post_present() {
     const DisplayRegs regs = display_regs();
     if (backend_on()) {
-        const PrivRegs all = priv_regs(!g_odd_field);
-        queue::post(queue::kRegisters, 1, 0, &all, sizeof all);
+        const PrivRegs all = priv_regs(g_odd_field == g_after_blank);
+        queue::post(queue::kRegisters, g_after_blank ? 0 : 1, 0, &all, sizeof all);
     }
     queue::post(queue::kPresent, static_cast<std::uint32_t>(frame_count()), 0, &regs, sizeof regs);
     ++g_posted_presents;
     queue::stats_vblank(static_cast<std::uint32_t>(frame_count()), g_posted_presents - g_presented.load(), kernel::pace_pictures(),
                         kernel::pace_refreshes(), kernel::pace_copies());   // PS2_WAIT_STATS only
-    for (std::uint32_t done = g_presented.load(); g_posted_presents - done > 2; done = g_presented.load()) queue::wait(g_presented, done, queue::Wait::Present);
+    for (std::uint32_t done = g_presented.load(); g_posted_presents - done > (g_after_blank ? 1u : 2u); done = g_presented.load()) queue::wait(g_presented, done, queue::Wait::Present);
 }
 
 static void serve_renderer(bool other);

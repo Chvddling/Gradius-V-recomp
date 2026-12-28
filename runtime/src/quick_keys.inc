@@ -209,6 +209,7 @@ Serialized serialize(state::Writer &w, std::string &why) {
         return why.find("interrupt handler") != std::string::npos ? Serialized::busy : Serialized::failed;
     }
     g_size_hint = w.out.size() + (1u << 20);
+    gvr::written_out();
     return Serialized::done;
 }
 
@@ -615,6 +616,7 @@ void save() {
     const bool has_card = memory_card_image(card, true);
     const fs::path file = dir / (name + ".state");
     record_for_state(file, CardAt::state);  // the pad recording of the time after this save; its card is the copy beside the save
+    gvr::saved(file);
     worker().post([file, bytes = std::move(w.out), card = std::move(card), has_card]() {
         std::string why;
         if (!write_whole(file, bytes.data(), bytes.size(), why)) {
@@ -669,6 +671,7 @@ void load() {
     check_program_units();   // as load_state(): look at the units again now that the patches are back
     g_resumed = true;
     record_for_state(file, CardAt::own);  // a new recording from this state; the card is the one in use now, not the copy beside the state
+    gvr::loaded(file);
     std::fprintf(stderr, "[state] quick load %s (frame %llu)\n", os::utf8(file).c_str(), static_cast<unsigned long long>(g_frames));
     const std::string note = card_note(file);
     notice(2, note.empty() ? "Loaded (F8)" : "Loaded (F8) - " + note);
@@ -1028,6 +1031,10 @@ void change_renderer() {
 void service() {
     const bool lost = gs::backend_is_lost();
     unsigned want = g_requests.exchange(0);
+    if ((want & (kSave | kLoad | kReport)) && gv_replay_playing()) {
+        want &= ~(kSave | kLoad | kReport);
+        notice(4, "No quick save, load or report while a replay plays");
+    }
     if (!want && !lost) return;
     const auto start = Clock::now();
     if (lost) {  // before a save reads the renderer's state
@@ -1052,7 +1059,10 @@ void finish() {
 
 bool replay_active() { return quick::g_rep.active; }
 int replay_status() { return quick::g_rep.status; }
-void record_begin_run() { quick::record_run_start(); }
+void record_begin_run() {
+    quick::record_run_start();
+    gvs::begin();
+}
 
 // Reads the file named by --replay: lines "p1".."p4 <frame> <buttons hex> <rx> <ry> <lx> <ly> <l2> <r2> <connected>", "h <frame> <hash>",
 // "start state <name> frame <n>" / "start power-on frame 0", "e <frame>"; other lines are the header or comments.

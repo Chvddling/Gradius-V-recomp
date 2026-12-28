@@ -116,6 +116,16 @@ struct Overlay {
     std::uint32_t x = 0, y = 0, width = 0, height = 0;
     bool on = false;
 } g_overlay;
+// Gradius V's hitbox: a dot with a dark rim for each ship, drawn over the picture and under the panel
+struct Marks {
+    WGPURenderPipeline pipeline = nullptr;
+    WGPUBindGroupLayout layout = nullptr;
+    WGPUBindGroup group[2] = {};
+    WGPUBuffer place[2] = {};
+    float at[2][2] = {{-1.0f, -1.0f}, {-1.0f, -1.0f}};
+    bool failed = false;
+} g_marks;
+void draw_marks(WGPURenderPassEncoder rp, float x, float y, float width, float height);
 std::uint32_t g_field = 0, g_last_width = 0, g_last_height = 0;
 std::uint32_t g_picture_epoch = 0;  // counts what changes the picture without the game drawing: the quick menu's panel, a loaded state, a new swap chain
 bool g_have_previous = false;
@@ -4564,6 +4574,7 @@ void encode_present(WGPUCommandEncoder enc, WGPUTextureView view, const WGPUPass
     wgpuRenderPassEncoderSetPipeline(rp, pipeline ? pipeline : g_blit);
     wgpuRenderPassEncoderSetBindGroup(rp, 0, g_blit_group, 0, nullptr);
     wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
+    if (!pipeline) draw_marks(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh);
     if (!pipeline && g_overlay.on && g_overlay.group && g_surface_width && g_surface_height) {
         // the panel's own rectangle, cut to the window (a window made smaller than the panel shows its top left part)
         const std::uint32_t ox = std::min(g_overlay.x, g_surface_width - 1), oy = std::min(g_overlay.y, g_surface_height - 1);
@@ -7670,6 +7681,7 @@ bool attach_surface(const SurfaceTarget &target) {
         if (offered) g_present_mode = asked;
         else std::fprintf(stderr, "[gpu] PS2_PRESENT_MODE=%s is not fifo, relaxed, mailbox or immediate, or this surface does not offer it: ignored\n", want.c_str());
     }
+    if (os::env("PS2_LOW_LAG") != "0") g_frame_latency = 1;  // Gradius V: low lag is the default
     if (const int latency = std::atoi(os::env("PS2_FRAME_LATENCY").c_str()); latency >= 1 && latency <= 8) g_frame_latency = static_cast<std::uint32_t>(latency);
     {
         std::string offers;
@@ -8032,6 +8044,11 @@ void picture_key(const DisplaySource &src, std::uint32_t (&key)[30]) {
                                      g_options.widescreen ? 1u : 0u, ps2::video_options(), g_scale, g_overlay.on ? 1u : 0u, g_overlay.x, g_overlay.y, g_overlay.width, g_overlay.height, g_picture_epoch,
                                      static_cast<std::uint32_t>(ps2::deinterlace_mode())};
     std::memcpy(key, words, sizeof words);
+    if (const std::uint32_t dot = gv_hitbox()) {  // (a ship that moves is another picture)
+        std::uint32_t at[4];
+        std::memcpy(at, g_marks.at, sizeof at);
+        key[28] ^= dot * 2654435761u ^ at[0] * 31u ^ at[1] * 1009u ^ at[2] * 65537u ^ at[3] * 7u;
+    }
 }
 
 bool present(const DisplaySource &src) {
@@ -8189,6 +8206,107 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 )";
 
+constexpr const char *kMarkShader = R"(
+struct Mark { at: vec2<f32>, radius: f32, rim: f32, color: vec4<f32> };
+@group(0) @binding(0) var<uniform> mark: Mark;
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment
+fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let d = distance(at.xy, mark.at);
+    let dot = clamp(mark.radius + 0.5 - d, 0.0, 1.0);
+    let all = clamp(mark.radius + mark.rim + 0.5 - d, 0.0, 1.0);
+    return vec4<f32>(mark.color.rgb * dot, all * mark.color.a);
+}
+)";
+
+bool make_mark_pipeline() {
+    WGPUShaderSourceWGSL source = WGPU_SHADER_SOURCE_WGSL_INIT;
+    source.code = view(kMarkShader);
+    WGPUShaderModuleDescriptor md = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    md.nextInChain = &source.chain;
+    WGPUShaderModule module = wgpuDeviceCreateShaderModule(g_device, &md);
+    WGPUBindGroupLayoutEntry le = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+    le.binding = 0;
+    le.visibility = WGPUShaderStage_Fragment;
+    le.buffer.type = WGPUBufferBindingType_Uniform;
+    WGPUBindGroupLayoutDescriptor ld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    ld.entryCount = 1;
+    ld.entries = &le;
+    g_marks.layout = wgpuDeviceCreateBindGroupLayout(g_device, &ld);
+    WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    pld.bindGroupLayoutCount = 1;
+    pld.bindGroupLayouts = &g_marks.layout;
+    WGPUPipelineLayout pipeline_layout = wgpuDeviceCreatePipelineLayout(g_device, &pld);
+    WGPUBlendState blend = WGPU_BLEND_STATE_INIT;
+    blend.color.operation = WGPUBlendOperation_Add;
+    blend.color.srcFactor = WGPUBlendFactor_SrcAlpha;
+    blend.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+    blend.alpha.operation = WGPUBlendOperation_Add;
+    blend.alpha.srcFactor = WGPUBlendFactor_One;
+    blend.alpha.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+    WGPUColorTargetState color = WGPU_COLOR_TARGET_STATE_INIT;
+    color.format = g_surface_format;
+    color.blend = &blend;
+    WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
+    fragment.module = module;
+    fragment.entryPoint = view("fs");
+    fragment.targetCount = 1;
+    fragment.targets = &color;
+    WGPURenderPipelineDescriptor rd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    rd.layout = pipeline_layout;
+    rd.vertex.module = module;
+    rd.vertex.entryPoint = view("vs");
+    rd.fragment = &fragment;
+    g_marks.pipeline = wgpuDeviceCreateRenderPipeline(g_device, &rd);
+    wgpuShaderModuleRelease(module);
+    wgpuPipelineLayoutRelease(pipeline_layout);
+    for (int i = 0; i < 2 && g_marks.pipeline; ++i) {
+        g_marks.place[i] = make_buffer(32, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
+        WGPUBindGroupEntry be = WGPU_BIND_GROUP_ENTRY_INIT;
+        be.binding = 0;
+        be.buffer = g_marks.place[i];
+        be.size = 32;
+        WGPUBindGroupDescriptor bd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+        bd.layout = g_marks.layout;
+        bd.entryCount = 1;
+        bd.entries = &be;
+        g_marks.group[i] = wgpuDeviceCreateBindGroup(g_device, &bd);
+    }
+    return g_marks.pipeline != nullptr;
+}
+
+// x, y, width and height: where the game's picture is in the window
+void draw_marks(WGPURenderPassEncoder rp, float x, float y, float width, float height) {
+    const std::uint32_t color = gv_hitbox();
+    if (!color || g_marks.failed) return;
+    static constexpr float kCrop[8] = {0.0f, 0.03f, 0.05f, 0.07f, 0.10f, 0.0f, 0.0f, 0.0f};  // the overscan crop, as blit.wgsl
+    const float crop = kCrop[(ps2::video_options() >> 8) & 7u], unit = height / 448.0f / (1.0f - 2.0f * crop);
+    for (int i = 0; i < 2; ++i) {
+        if (g_marks.at[i][0] < 0.0f) continue;
+        if (!g_marks.pipeline && !make_mark_pipeline()) {
+            g_marks.failed = true;
+            return;
+        }
+        const float u = (g_marks.at[i][0] - crop) / (1.0f - 2.0f * crop), v = (g_marks.at[i][1] - crop) / (1.0f - 2.0f * crop);
+        if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) continue;
+        const float words[8] = {x + u * width, y + v * height, 2.6f * unit, std::max(1.0f, 1.1f * unit), static_cast<float>(color & 0xFFu) / 255.0f, static_cast<float>(color >> 8 & 0xFFu) / 255.0f,
+                                static_cast<float>(color >> 16 & 0xFFu) / 255.0f, static_cast<float>(color >> 24) / 255.0f};
+        wgpuQueueWriteBuffer(g_queue, g_marks.place[i], 0, words, sizeof words);
+        const float reach = words[2] + words[3] + 2.0f;
+        const float x0 = std::max(0.0f, std::floor(words[0] - reach)), y0 = std::max(0.0f, std::floor(words[1] - reach)), x1 = std::min(static_cast<float>(g_surface_width), std::ceil(words[0] + reach)),
+                    y1 = std::min(static_cast<float>(g_surface_height), std::ceil(words[1] + reach));
+        if (x1 <= x0 || y1 <= y0) continue;
+        wgpuRenderPassEncoderSetViewport(rp, x0, y0, x1 - x0, y1 - y0, 0.0f, 1.0f);
+        wgpuRenderPassEncoderSetPipeline(rp, g_marks.pipeline);
+        wgpuRenderPassEncoderSetBindGroup(rp, 0, g_marks.group[i], 0, nullptr);
+        wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
+    }
+}
+
 bool make_overlay_pipeline() {
     WGPUShaderSourceWGSL source = WGPU_SHADER_SOURCE_WGSL_INIT;
     source.code = view(kOverlayShader);
@@ -8238,6 +8356,8 @@ bool make_overlay_pipeline() {
 }
 
 }  // namespace
+
+void set_marks(const float (&mark)[2][2]) { std::memcpy(g_marks.at, mark, sizeof g_marks.at); }
 
 void set_overlay(const std::uint32_t *rgba, std::uint32_t width, std::uint32_t height, std::uint32_t x, std::uint32_t y) {
     post::drain();
@@ -8430,6 +8550,13 @@ void suspend() {
         t = TripCopy{};
     }
     release(g_overlay.group, wgpuBindGroupRelease);
+    for (int i = 0; i < 2; ++i) {
+        release(g_marks.group[i], wgpuBindGroupRelease);
+        release(g_marks.place[i], wgpuBufferRelease);
+    }
+    release(g_marks.layout, wgpuBindGroupLayoutRelease);
+    release(g_marks.pipeline, wgpuRenderPipelineRelease);
+    g_marks.failed = false;
     release(g_overlay.pixels, wgpuBufferRelease);
     release(g_overlay.rect, wgpuBufferRelease);
     g_overlay.capacity = 0;

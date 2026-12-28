@@ -19,6 +19,8 @@ enum Action {
     Start, Select,
     Roll,  // while held, the direction keys of the left stick push the right stick as well (God of War's evade roll)
     Rage,  // L3 and R3 pressed together, which one key can do and two keys can hardly
+    Fast,  // Gradius V: the game runs four times as fast while it is held
+    LoadState,  // Gradius V: gives back the save state that was saved or chosen last
     Help,  // a key for the key card (none by default; the quick menu's Keys entry shows it)
     Menu,  // another key for the quick menu (none by default; F1 always opens it), host/quickmenu.cpp
     ActionCount
@@ -67,6 +69,12 @@ struct Config {
     // the quick menu's Sound page (host/sound_out.hpp)
     int volume = 100;               // percent; 100 is the game's own loudness
     bool mute = false;
+    bool music = true;         // off: the game's sound effects only
+    bool all_stages = true;    // Stage Select offers every loop, stage and area
+    bool rank_meter = true;    // the rank is drawn over the picture
+    bool yellow_shots = true;  // the small grey shots are drawn in yellow
+    bool hitbox = true;        // a dot on the ship's hitbox, and its colour: hue in degrees, the others in percent
+    int hitbox_hue = 0, hitbox_saturation = 100, hitbox_brightness = 100, hitbox_transparency = 0;
     bool mute_background = false;   // silent while the window is not in front
     std::string sound_device;       // the output device's name, "" for the system's default
     bool sound_as_it_comes = false; // a game that runs slow: false its sound is stretched, true it plays as it comes, with gaps
@@ -101,6 +109,10 @@ std::string with_bilinear(const std::string &file_text, int mode);
 // the same for the lines of the quick menu's Sound page
 std::string with_volume(const std::string &file_text, int percent);
 std::string with_mute(const std::string &file_text, bool on);
+std::string with_music(const std::string &file_text, bool on);
+std::string with_all_stages(const std::string &file_text, bool on);
+std::string with_rank_meter(const std::string &file_text, bool on);
+std::string with_look_settings(const std::string &file_text, const Config &c);  // the shots' and the hitbox's lines
 std::string with_mute_background(const std::string &file_text, bool on);
 std::string with_sound_device(const std::string &file_text, const std::string &name);  // "" is written as "default"
 std::string with_sound_when_slow(const std::string &file_text, bool as_it_comes);
@@ -123,7 +135,7 @@ const char *action_name(int action);  // the word used in keys.ini
 
 // The quick menu's "Change keys" page (docs/keys.md): one line for every button of the controller and for roll and rage, in the order of
 // keys.ini (the actions 0 to kChangeableCount - 1; help and menu are left to the file).
-constexpr int kChangeableCount = Rage + 1;
+constexpr int kChangeableCount = LoadState + 1;
 const char *action_label(int action);                      // "Square", "Left stick Up", "Rage (L3 + R3)"
 std::string keys_text(const Config &config, int action);   // "Left Mouse", "Space, Enter, Keypad Enter", "none"
 // keys.ini text with the line of `action` set to the keys in `config` (other lines, comments included, untouched; the line is added at the end when missing)
@@ -143,7 +155,7 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
 std::string input_name(int input);              // "Left Shift", "Left Mouse"
 std::string default_file_text();                // keys.ini as written on the first start
 std::string card_text(const Config &config);    // the lines of the key card
-// the program's own keys cannot be given to the game: F1, F2, F5, F8, F9, F11
+// the program's own keys cannot be given to the game: F1, F2, F3, F4, F5, F8, F9, F11
 bool is_reserved(int input);
 
 }  // namespace keymap

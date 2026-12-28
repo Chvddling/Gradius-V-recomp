@@ -14,4 +14,7 @@ void set_overlay(const std::uint32_t *rgba, std::uint32_t width, std::uint32_t h
 // sends no new pictures. False when there is no window surface or no picture yet.
 bool present_again();
 
+// Gradius V: where the hitbox dots go in the next picture (parts of its width and height, below 0: none); their colour is ps2::gv_hitbox().
+void set_marks(const float (&mark)[2][2]);
+
 }  // namespace ps2::gs::gpu

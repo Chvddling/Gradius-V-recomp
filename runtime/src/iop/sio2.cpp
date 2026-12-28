@@ -1043,6 +1043,22 @@ void set_buttons(int pad, std::uint16_t pressed_mask) {
     if (pad >= 0 && pad < kHostPads) g_pads[pad].buttons = pressed_mask;
 }
 
+// Writes the pad's present state over a poll's answer the driver has already sent to the game: 0 (valid), id, buttons, sticks, pressures.
+void refresh_read(int pad, std::uint8_t *read) {
+    if (pad < 0 || pad >= kHostPads || !g_pads[pad].connected || read[0] != 0) return;
+    const Pad &p = g_pads[pad];
+    const int kind = read[1] >> 4;
+    if (kind != 4 && kind != 7) return;
+    const std::uint16_t raw = static_cast<std::uint16_t>(~p.buttons);
+    read[2] = static_cast<std::uint8_t>(raw);
+    read[3] = static_cast<std::uint8_t>(raw >> 8);
+    if (kind == 7) for (int a = 0; a < 4; ++a) read[4 + a] = p.axes[a];
+    if ((read[1] & 15u) >= 9u) {
+        static const int kBits[12] = {5, 7, 4, 6, 12, 13, 14, 15, 10, 11, 8, 9};
+        for (int i = 0; i < 12; ++i) read[8 + i] = (p.buttons >> kBits[i]) & 1u ? g_feel[pad].pressure[kBits[i]] : 0x00;
+    }
+}
+
 void set_axis(int pad, int axis, std::uint8_t value) {
     if (pad >= 0 && pad < kHostPads && axis >= 0 && axis < 4) g_pads[pad].axes[axis] = value;
 }

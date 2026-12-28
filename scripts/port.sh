@@ -230,9 +230,15 @@ case "$program" in
 esac
 "${py[@]}" -I "$here/disc.py" extract "$iso" "$game/disc" "$program" > /dev/null
 echo "boots $boot"
+if [ "$program" != SLUS_207.12 ]; then
+  echo "This is the Gradius V version of the tool: it needs the US disc of Gradius V (SLUS-20712). This disc boots $program." >&2; exit 1
+fi
 [ "${PS2_PORT_STOP:-}" != disc ] || exit 0  # tests/boot2_cases.py only checks this step
 crc=$("${py[@]}" -I "$here/pnach.py" crc "$game/disc/$program")
 echo "PCSX2 patch files for it end in _$crc.pnach"
+if [ "$crc" != E939D95E ]; then
+  echo "The program on this disc is not the one of the US release (its checksum is $crc, not E939D95E): the image is changed or damaged." >&2; exit 1
+fi
 
 echo "== [2/6] executable"
 elf="$game/disc/$program"
@@ -279,6 +285,7 @@ translate() {
   local programs=()
   [ ! -d "$game/programs" ] || programs=(--programs "$game/programs")
   "$tools/eerecomp" "$elf" --entries "$game/entries.txt" "${modules[@]}" "${overlays[@]}" "${programs[@]}" "${toggles[@]}" --out "$generated" | tail -1
+  "${py[@]}" -I "$here/gradiusv_hooks.py" "$generated"
 }
 
 echo "== [3/6] machine code to C++"

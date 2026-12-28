@@ -238,6 +238,58 @@ void set_pad_connected(int pad, bool connected);
 std::uint16_t pad_rumble(int pad = 0);
 // The pad state set above goes on to the controller ports at a frame boundary; a test with no frames calls this to take it over now.
 void latch_pads_now();
+// Gradius V: the player's switches (window thread) and what the translated code asks of them (system.cpp)
+void gv_set_music(bool on);
+void gv_set_all_stages(bool on);
+std::uint32_t gv_music(std::uint32_t volume);                       // the music group's volume as the game sets it every frame
+std::uint64_t gv_progress(std::uint64_t saved, int which);          // Stage Select's look at the furthest loop, stage and area
+// Gradius V: the rank and the replays (gv_replay.inc). gv_status: any thread; the others: the window's thread.
+struct GvStatus {
+    bool in_game = false;          // a stage runs: the rank counts
+    float rank = 0, rank_top = 3, rank_aim = 0;  // what the enemies use now, the most it can become in this loop, where it is heading
+    bool replay = false, fast = false, out_of_step = false;
+    double position = 0, length = 0;  // seconds of the replay
+};
+struct GvReplay {
+    std::string path, date, how;   // 2026-12-27_05-10-33; "Game over"
+    int stage = 1, area = 1, loop = 1, difficulty = 2;
+    bool training = false, score_attack = false, two_players = false;
+    std::uint32_t score = 0, score2 = 0;
+    double seconds = 0;
+};
+GvStatus gv_status();
+// Gradius V: save states with names (gv_saves.inc). The window's thread asks, the emulation thread does it at the next frame boundary; the answer is a quick_notice.
+constexpr std::size_t kGvMaxSaves = 100, kGvSaveName = 28;           // so many, with so many letters in a name
+struct GvSave {
+    std::string path, name, date;
+    int stage = 1, area = 1, loop = 1, difficulty = 2;
+    bool training = false, score_attack = false, in_game = false;
+    bool active = false;           // the one the load button gives
+    std::uint32_t score = 0;
+};
+std::vector<GvSave> gv_saves();                                     // the newest first
+void gv_save_new();                                                 // becomes the load button's
+void gv_save_load(const std::string &path);                         // "": the load button's
+bool gv_save_busy();                                                // asked for, not done yet: a game that waits for the menu must run up to its frame boundary
+bool gv_save_rename(const std::string &path, const std::string &name);
+bool gv_save_delete(const std::string &path);
+std::vector<GvReplay> gv_replays();                                 // the newest first
+void gv_replay_play(const std::string &path);
+void gv_replay_stop();
+bool gv_replay_delete(const std::string &path);
+bool gv_replay_playing();
+void gv_replay_fast(bool on);
+bool gv_replay_fast();
+// What is drawn for the player's eyes only (system.cpp): the game and its replays never see it.
+void gv_set_yellow_shots(bool on);
+bool gv_yellow_shots();
+void gv_set_hitbox(bool on, std::uint32_t rgba);                    // the dot on the ship's hitbox; red in the low byte
+std::uint32_t gv_hitbox();                                          // its colour, 0: none
+void gv_marks(float (&mark)[2][2]);                                 // where the dots are in the picture that is shown now (emulation thread)
+void gv_ship(struct Cpu &c);                                        // the translated ship update (0x2C7E00): a0 is the ship
+void gv_fast(bool on);                                              // the player holds fast forward
+bool gv_fast();                                                     // the game runs ahead: the player's key, or a replay's
+void lowlag_pad_read(struct Cpu &c, std::uint32_t pads, std::uint32_t ahead);  // low lag: the game reads its pad (system.cpp)
 void set_audio_sink(std::function<void(const std::int16_t *samples, std::size_t frames)> sink);
 // Writes the memory card file if the game changed the card since the last write; call it wherever the game can end. hurry: do not wait
 // long for the card (Ctrl+C, a crash).
@@ -254,7 +306,7 @@ int save_memory_card_after_crash(const char **where);
 enum class QuickKey { save, load, report, renderer };  // renderer: the game goes on with the other renderer, where the program has two (gs/backend.hpp)
 // Asks for it; any thread may call this. The emulation does the work at the next frame boundary.
 void quick_request(QuickKey key);
-// What the player should be told. kind: 0 working on it, 1 saved, 2 loaded, 3 report written, 4 trouble, 5 another renderer draws. Returns the newest message
+// What the player should be told. kind: 0 working on it, 1 saved, 2 loaded, 3 report written, 4 trouble, 5 another renderer draws, 6 shown over the picture. Returns the newest message
 // that was not taken yet.
 struct QuickNotice {
     std::string text;

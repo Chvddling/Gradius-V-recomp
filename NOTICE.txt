@@ -3,6 +3,8 @@ Copyright (c) 2026 Samir Nuri (ps2-web-recomp, where the recompiler, the runtime
 Copyright (c) 2026 exoteric33 and contributors
 Copyright (C) 2002-2026 PCSX2 Dev Team (the graphics part in pcsx2-gs)
 
+This is a changed version for Gradius V by Chvddling (December 2026): github.com/Chvddling/Gradius-V-recomp
+
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as
 published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
 

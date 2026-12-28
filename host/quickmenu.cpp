@@ -1,152 +1,309 @@
 #include "quickmenu.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <iterator>
+#include <map>
+#include <utility>
 
 namespace quickmenu {
 namespace {
 
-// The font: 5 x 8 pixels per letter, printable ASCII (32 to 126), drawn for this project (no font file, no licence to carry). One letter a
-// line, its 8 rows from the top separated by spaces, '#' a lit pixel. Capitals and digits use rows 0 to 6; row 7 is for the tails of
-// g, j, p, q, y and the comma.
-constexpr const char *kFont[95] = {
-    "..... ..... ..... ..... ..... ..... ..... .....",  // space
-    "..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#.. .....",  // !
-    ".#.#. .#.#. ..... ..... ..... ..... ..... .....",  // "
-    ".#.#. .#.#. ##### .#.#. ##### .#.#. .#.#. .....",  // #
-    "..#.. .#### #.#.. .###. ..#.# ####. ..#.. .....",  // $
-    "##... ##..# ...#. ..#.. .#... #..## ...## .....",  // %
-    ".##.. #..#. #.#.. .#... #.#.# #..#. .##.# .....",  // &
-    "..#.. ..#.. ..... ..... ..... ..... ..... .....",  // '
-    "...#. ..#.. .#... .#... .#... ..#.. ...#. .....",  // (
-    ".#... ..#.. ...#. ...#. ...#. ..#.. .#... .....",  // )
-    "..... ..#.. #.#.# .###. #.#.# ..#.. ..... .....",  // *
-    "..... ..#.. ..#.. ##### ..#.. ..#.. ..... .....",  // +
-    "..... ..... ..... ..... ..... .##.. ..#.. .#...",  // ,
-    "..... ..... ..... ##### ..... ..... ..... .....",  // -
-    "..... ..... ..... ..... ..... .##.. .##.. .....",  // .
-    "..... ....# ...#. ..#.. .#... #.... ..... .....",  // /
-    ".###. #...# #..## #.#.# ##..# #...# .###. .....",  // 0
-    "..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###. .....",  // 1
-    ".###. #...# ....# ...#. ..#.. .#... ##### .....",  // 2
-    "##### ...#. ..#.. ...#. ....# #...# .###. .....",  // 3
-    "...#. ..##. .#.#. #..#. ##### ...#. ...#. .....",  // 4
-    "##### #.... ####. ....# ....# #...# .###. .....",  // 5
-    "..##. .#... #.... ####. #...# #...# .###. .....",  // 6
-    "##### ....# ...#. ..#.. .#... .#... .#... .....",  // 7
-    ".###. #...# #...# .###. #...# #...# .###. .....",  // 8
-    ".###. #...# #...# .#### ....# ...#. .##.. .....",  // 9
-    "..... .##.. .##.. ..... .##.. .##.. ..... .....",  // :
-    "..... .##.. .##.. ..... .##.. ..#.. .#... .....",  // ;
-    "...#. ..#.. .#... #.... .#... ..#.. ...#. .....",  // <
-    "..... ..... ##### ..... ##### ..... ..... .....",  // =
-    ".#... ..#.. ...#. ....# ...#. ..#.. .#... .....",  // >
-    ".###. #...# ....# ...#. ..#.. ..... ..#.. .....",  // ?
-    ".###. #...# ....# .##.# #.#.# #.#.# .###. .....",  // @
-    ".###. #...# #...# ##### #...# #...# #...# .....",  // A
-    "####. #...# #...# ####. #...# #...# ####. .....",  // B
-    ".###. #...# #.... #.... #.... #...# .###. .....",  // C
-    "####. #...# #...# #...# #...# #...# ####. .....",  // D
-    "##### #.... #.... ####. #.... #.... ##### .....",  // E
-    "##### #.... #.... ####. #.... #.... #.... .....",  // F
-    ".###. #...# #.... #.### #...# #...# .#### .....",  // G
-    "#...# #...# #...# ##### #...# #...# #...# .....",  // H
-    ".###. ..#.. ..#.. ..#.. ..#.. ..#.. .###. .....",  // I
-    "..### ...#. ...#. ...#. ...#. #..#. .##.. .....",  // J
-    "#...# #..#. #.#.. ##... #.#.. #..#. #...# .....",  // K
-    "#.... #.... #.... #.... #.... #.... ##### .....",  // L
-    "#...# ##.## #.#.# #.#.# #...# #...# #...# .....",  // M
-    "#...# #...# ##..# #.#.# #..## #...# #...# .....",  // N
-    ".###. #...# #...# #...# #...# #...# .###. .....",  // O
-    "####. #...# #...# ####. #.... #.... #.... .....",  // P
-    ".###. #...# #...# #...# #.#.# #..#. .##.# .....",  // Q
-    "####. #...# #...# ####. #.#.. #..#. #...# .....",  // R
-    ".#### #.... #.... .###. ....# ....# ####. .....",  // S
-    "##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#.. .....",  // T
-    "#...# #...# #...# #...# #...# #...# .###. .....",  // U
-    "#...# #...# #...# #...# #...# .#.#. ..#.. .....",  // V
-    "#...# #...# #...# #.#.# #.#.# #.#.# .#.#. .....",  // W
-    "#...# #...# .#.#. ..#.. .#.#. #...# #...# .....",  // X
-    "#...# #...# .#.#. ..#.. ..#.. ..#.. ..#.. .....",  // Y
-    "##### ....# ...#. ..#.. .#... #.... ##### .....",  // Z
-    ".###. .#... .#... .#... .#... .#... .###. .....",  // [
-    "..... #.... .#... ..#.. ...#. ....# ..... .....",  // backslash
-    ".###. ...#. ...#. ...#. ...#. ...#. .###. .....",  // ]
-    "..#.. .#.#. #...# ..... ..... ..... ..... .....",  // ^
-    "..... ..... ..... ..... ..... ..... ##### .....",  // _
-    ".#... ..#.. ..... ..... ..... ..... ..... .....",  // `
-    "..... ..... .###. ....# .#### #...# .#### .....",  // a
-    "#.... #.... #.##. ##..# #...# #...# ####. .....",  // b
-    "..... ..... .###. #.... #.... #...# .###. .....",  // c
-    "....# ....# .##.# #..## #...# #...# .#### .....",  // d
-    "..... ..... .###. #...# ##### #.... .###. .....",  // e
-    "..##. .#..# .#... ###.. .#... .#... .#... .....",  // f
-    "..... ..... .#### #...# #...# .#### ....# .###.",  // g
-    "#.... #.... #.##. ##..# #...# #...# #...# .....",  // h
-    "..#.. ..... .##.. ..#.. ..#.. ..#.. .###. .....",  // i
-    "...#. ..... ..##. ...#. ...#. ...#. #..#. .##..",  // j
-    "#.... #.... #..#. #.#.. ##... #.#.. #..#. .....",  // k
-    ".##.. ..#.. ..#.. ..#.. ..#.. ..#.. .###. .....",  // l
-    "..... ..... ##.#. #.#.# #.#.# #.#.# #.#.# .....",  // m
-    "..... ..... #.##. ##..# #...# #...# #...# .....",  // n
-    "..... ..... .###. #...# #...# #...# .###. .....",  // o
-    "..... ..... ####. #...# #...# ####. #.... #....",  // p
-    "..... ..... .#### #...# #...# .#### ....# ....#",  // q
-    "..... ..... #.##. ##..# #.... #.... #.... .....",  // r
-    "..... ..... .###. #.... .###. ....# ####. .....",  // s
-    ".#... .#... ###.. .#... .#... .#..# ..##. .....",  // t
-    "..... ..... #...# #...# #...# #..## .##.# .....",  // u
-    "..... ..... #...# #...# #...# .#.#. ..#.. .....",  // v
-    "..... ..... #...# #...# #.#.# #.#.# .#.#. .....",  // w
-    "..... ..... #...# .#.#. ..#.. .#.#. #...# .....",  // x
-    "..... ..... #...# #...# #...# .#### ....# .###.",  // y
-    "..... ..... ##### ...#. ..#.. .#... ##### .....",  // z
-    "...#. ..#.. ..#.. .#... ..#.. ..#.. ...#. .....",  // {
-    "..#.. ..#.. ..#.. ..#.. ..#.. ..#.. ..#.. .....",  // |
-    ".#... ..#.. ..#.. ...#. ..#.. ..#.. .#... .....",  // }
-    "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
+// The font: lines on a grid of 9 x 9 points (x and y 0 to 8), square and wide with cut corners, as arcade machines of 2004 wrote; drawn for this project
+// (no font file, no licence to carry). Capitals only: small letters look the same. One letter a line: points "xy" joined by commas, a space lifts the pen.
+constexpr const char *kFont[69] = {
+    "|",  // space
+    "40,45 48,48",  // !
+    "30,32 50,52",  // "
+    "20,28 60,68 03,83 05,85",  // #
+    "80,10,01,03,14,74,85,87,78,08 40,48",  // $
+    "80,08 10,21,12,01,10 76,87,78,67,76",  // %
+    "88,22,30,51,52,15,07,18,58,84",  // &
+    "40,42",  // '
+    "60,41,47,68",  // (
+    "20,41,47,28",  // )
+    "41,47 14,74 22,66 62,26",  // *
+    "41,47 14,74",  // +
+    "47,39",  // ,
+    "14,74",  // -
+    "48,48",  // .
+    "80,08",  // /
+    "10,70,81,87,78,18,07,01,10 62,26",  // 0
+    "21,40,48",  // 1
+    "00,70,81,83,74,14,05,08,88",  // 2
+    "00,70,81,83,74,24 74,85,87,78,08",  // 3
+    "10,05,85 62,68",  // 4
+    "80,00,04,74,85,87,78,08",  // 5
+    "70,10,01,07,18,78,87,85,74,04",  // 6
+    "00,80,82,45,48",  // 7
+    "10,70,81,83,74,14,03,01,10 14,05,07,18,78,87,85,74",  // 8
+    "84,14,03,01,10,70,81,87,78,18",  // 9
+    "42,42 47,47",  // :
+    "42,42 47,39",  // ;
+    "",  // <
+    "13,73 16,76",  // =
+    "",  // >
+    "01,10,70,81,83,74,44,45 48,48",  // ?
+    "88,18,07,01,10,70,81,85,45,42,82",  // @
+    "08,03,30,80,88 05,85",  // A
+    "00,70,81,83,74,04 74,85,87,78,08,00",  // B
+    "80,10,01,07,18,88",  // C
+    "00,60,82,86,68,08,00",  // D
+    "80,00,08,88 04,74",  // E
+    "80,00,08 04,74",  // F
+    "80,10,01,07,18,88,84,44",  // G
+    "00,08 80,88 04,84",  // H
+    "40,48",  // I
+    "80,87,78,18,07,05",  // J
+    "00,08 80,34,04 34,88",  // K
+    "00,08,88",  // L
+    "08,00,44,80,88",  // M
+    "08,00,88,80",  // N
+    "10,70,81,87,78,18,07,01,10",  // O
+    "08,00,70,81,84,75,05",  // P
+    "10,70,81,87,78,18,07,01,10 55,88",  // Q
+    "08,00,70,81,83,74,04 44,88",  // R
+    "80,10,01,03,14,74,85,87,78,08",  // S
+    "00,80 40,48",  // T
+    "00,07,18,78,87,80",  // U
+    "00,03,48,83,80",  // V
+    "00,08,44,88,80",  // W
+    "00,88 80,08",  // X
+    "00,44,80 44,48",  // Y
+    "00,80,08,88",  // Z
+    "60,30,38,68",  // [
+    "00,88",  // backslash
+    "20,50,58,28",  // ]
+    "23,40,63",  // ^
+    "08,88",  // _
+    "30,42",  // `
+    "60,40,43,24,45,48,68",  // {
+    "40,48",  // |
+    "20,40,43,64,45,48,28",  // }
+    "05,23,65,83",  // ~
 };
 
-constexpr int kEntries = 18;
-constexpr Command kCommands[kEntries] = {Command::resume,      Command::save,     Command::load,       Command::look,       Command::renderer,
+constexpr int kEntries = 22;
+constexpr Command kCommands[kEntries] = {Command::resume,      Command::saves,    Command::load,     Command::replays,       Command::look,       Command::renderer,
                                          Command::scale,       Command::tex_pack, Command::sharp_2d, Command::deinterlace, Command::bilinear,   Command::overscan,
-                                         Command::widescreen,  Command::fullscreen, Command::lobby,   Command::sound, Command::keys, Command::change_keys,
+                                         Command::widescreen,  Command::fullscreen, Command::lobby,   Command::sound, Command::all_stages, Command::rank_meter, Command::view_page, Command::keys, Command::change_keys,
                                          Command::quit};
 // the program's key for the same thing, shown dim at the right end of the entry
-constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "", "", "", "", "F11", "", "", "", "", ""};
+constexpr const char *kKeys[kEntries] = {"F1", "F5", "", "F4", "F2", "", "", "", "", "", "", "", "", "F11", "", "", "", "F3", "F6", "", "", ""};
 constexpr int kTableRows = 10, kTableRowsMin = 6;  // lines of the binding table shown at once (fewer in a low window); the table scrolls
 constexpr int kMainPageChars = 48, kKeysPageChars = 64;
-constexpr int kRoomForRows = 19;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
-constexpr Command kSoundRows[] = {Command::volume, Command::mute, Command::mute_background, Command::sound_device, Command::sound_slow};
+constexpr int kRoomForRows = 22;  // the main page's letters are chosen as if it had this many rows, so they stay the same with 14 or 19
+constexpr Command kSoundRows[] = {Command::volume, Command::mute, Command::music, Command::mute_background, Command::sound_device, Command::sound_slow};
 constexpr int kSoundPageChars = 58;
-constexpr int kSoundRowCount = 5;  // and "Back" below them
+constexpr int kSoundRowCount = 6;  // and "Back" below them
+
+constexpr Command kViewRows[] = {Command::yellow_shots, Command::hitbox, Command::hitbox_hue, Command::hitbox_saturation, Command::hitbox_brightness, Command::hitbox_transparency};
+constexpr int kViewRowCount = 6;
 
 constexpr std::uint32_t rgba(int r, int g, int b, int a) {
     return static_cast<std::uint32_t>(r) | static_cast<std::uint32_t>(g) << 8 | static_cast<std::uint32_t>(b) << 16 | static_cast<std::uint32_t>(a) << 24;
 }
-constexpr std::uint32_t kPanel = rgba(12, 14, 20, 215), kFrame = rgba(96, 104, 124, 255), kTitle = rgba(240, 200, 110, 255),
-                        kText = rgba(226, 229, 236, 255), kBar = rgba(236, 190, 88, 248), kBarText = rgba(16, 16, 20, 255),
-                        kDim = rgba(140, 146, 162, 255), kBarDim = rgba(84, 62, 24, 255),
-                        kRowHighlight = rgba(36, 42, 58, 235), kCaptureBar = rgba(196, 92, 52, 248),
-                        kScrim = rgba(6, 8, 12, 190), kPopupBg = rgba(20, 24, 34, 248);
+// The colours of the game's own menus: white letters that turn blue towards the foot, with a strong blue behind them; the bars are its power meter.
+constexpr std::uint32_t kPanel = 0, kFrame = rgba(92, 128, 255, 255), kTitle = rgba(150, 214, 255, 255),
+                        kText = rgba(236, 243, 255, 255), kBarText = rgba(255, 255, 255, 255),
+                        kDim = rgba(132, 150, 206, 255), kBarDim = rgba(176, 196, 255, 255),
+                        kRowHighlight = rgba(58, 62, 140, 170), kCaptureBar = rgba(200, 96, 40, 248),
+                        kScrim = rgba(2, 4, 18, 215), kPopupBg = rgba(14, 18, 62, 250), kNavy = rgba(8, 10, 58, 255), kBlue = rgba(22, 74, 246, 255), kGold = rgba(255, 214, 96, 255);
+constexpr float kTitleSize = 1.4f;  // times the page's letters
+
+std::uint32_t mix(std::uint32_t a, std::uint32_t b, float t) {
+    std::uint32_t out = 0;
+    for (int i = 0; i < 32; i += 8) out |= static_cast<std::uint32_t>(static_cast<float>(a >> i & 255u) * (1 - t) + static_cast<float>(b >> i & 255u) * t + 0.5f) << i;
+    return out;
+}
+
+// letters of UTF-8 text, and its first `most` letters
+std::size_t letters_of(const std::string &t) {
+    std::size_t n = 0;
+    for (const char c : t) n += (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+    return n;
+}
+std::string cut(const std::string &t, std::size_t most) {
+    if (letters_of(t) <= most) return t;
+    std::size_t n = 0, i = 0;
+    for (; i < t.size(); ++i)
+        if ((static_cast<unsigned char>(t[i]) & 0xC0) != 0x80 && n++ == most) break;
+    return t.substr(0, i);
+}
+
+// How much of each pixel a letter covers, for one size: made once
+struct Mask {
+    int w = 0, h = 0;
+    std::vector<std::uint8_t> cover;
+};
+constexpr float kCapital = 5.8f;  // font pixels: the height of a letter. 4.5 wide, 6 from one to the next
+const Mask &mask_of(int glyph, float unit, bool accent) {
+    static std::map<std::pair<int, int>, Mask> made;
+    if (made.size() > 1500) made.clear();
+    Mask &m = made[{glyph * 2 + (accent ? 1 : 0), static_cast<int>(unit * 16.0f + 0.5f)}];
+    if (m.w) return m;
+    m.w = static_cast<int>(std::ceil(6.5f * unit)) + 2;
+    m.h = static_cast<int>(std::ceil(10.0f * unit)) + 2;
+    m.cover.assign(static_cast<std::size_t>(m.w) * m.h, 0);
+    struct Line { float ax, ay, bx, by; };
+    std::vector<Line> lines;
+    const auto point = [&](int x, int y, float &px, float &py) {
+        px = 1.0f + unit * (0.55f + static_cast<float>(x) * 0.5f);
+        py = 1.0f + unit * (1.1f + static_cast<float>(y) * (kCapital - 0.8f) / 8.0f);
+    };
+    if (accent) {
+        Line l{};
+        point(3, -1, l.ax, l.ay);
+        point(5, -1, l.bx, l.by);
+        lines.push_back(l);
+    }
+    bool down = false;
+    float x = 0, y = 0;
+    for (const char *p = kFont[glyph]; *p;) {
+        float nx, ny;
+        point(p[0] - '0', p[1] - '0', nx, ny);
+        if (down) lines.push_back({x, y, nx, ny});
+        x = nx;
+        y = ny;
+        down = p[2] == ',';
+        p += p[2] ? 3 : 2;
+    }
+    const float half = std::max(0.42f * unit, 0.55f);
+    const bool left = glyph == '<' - 32, right = glyph == '>' - 32;  // the game's pointers: full triangles
+    for (int j = 0; j < m.h; ++j)
+        for (int i = 0; i < m.w; ++i) {
+            float best = 0;
+            const float cx = static_cast<float>(i) + 0.5f, cy = static_cast<float>(j) + 0.5f;
+            for (const Line &l : lines) {
+                const float dx = l.bx - l.ax, dy = l.by - l.ay, len = dx * dx + dy * dy;
+                const float t = len > 0 ? std::clamp(((cx - l.ax) * dx + (cy - l.ay) * dy) / len, 0.0f, 1.0f) : 0.0f;
+                const float d = std::hypot(cx - l.ax - t * dx, cy - l.ay - t * dy);
+                best = std::max(best, std::clamp(half + 0.5f - d, 0.0f, 1.0f));
+            }
+            if (left || right) {
+                const float wide = 3.6f * unit, tall = 2.5f * unit, mid = 1.0f + unit * (0.7f + kCapital / 2.0f);
+                const float from = left ? cx - 1.0f - 0.6f * unit : 1.0f + 4.6f * unit - cx;  // from the tip
+                best = std::clamp(std::min({from * tall / wide - std::fabs(cy - mid) + 0.5f, wide - from + 0.5f}), 0.0f, 1.0f);
+            }
+            m.cover[static_cast<std::size_t>(j) * m.w + i] = static_cast<std::uint8_t>(best * 255.0f + 0.5f);
+        }
+    return m;
+}
 
 struct Canvas {
     Picture &p;
     void fill(int x, int y, int w, int h, std::uint32_t color) {
         const int x0 = std::max(0, x), y0 = std::max(0, y), x1 = std::min(p.width, x + w), y1 = std::min(p.height, y + h);
-        for (int j = y0; j < y1; ++j) std::fill(p.rgba.begin() + j * p.width + x0, p.rgba.begin() + j * p.width + x1, color);
+        for (int j = y0; j < y1; ++j)
+            for (int i = x0; i < x1; ++i) dot(i, j, color, 255);
     }
-    // one letter is 5 x 8 pixels of the font, each `s` x `s` screen pixels; a letter is 6 font pixels wide with its gap
-    void text(int x, int y, int s, const std::string &line, std::uint32_t color) {
-        for (unsigned char c : line) {
-            const char *glyph = kFont[(c >= 32 && c <= 126 ? c : '?') - 32];
-            for (int row = 0; row < 8; ++row)
-                for (int col = 0; col < 5; ++col)
-                    if (glyph[row * 6 + col] == '#') fill(x + col * s, y + row * s, s, s, color);
-            x += 6 * s;
+    // one pixel over what is there; `cover` 0 to 255
+    void dot(int x, int y, std::uint32_t color, int cover) {
+        if (x < 0 || y < 0 || x >= p.width || y >= p.height) return;
+        std::uint32_t &at = p.rgba[static_cast<std::size_t>(y) * p.width + x];
+        const int a = static_cast<int>(color >> 24) * cover / 255, under = static_cast<int>(at >> 24);
+        if (a <= 0) return;
+        if (a >= 255) { at = color | 0xFF000000u; return; }
+        const int all = a * 255 + under * (255 - a);  // of 255 * 255
+        std::uint32_t out = static_cast<std::uint32_t>((all + 127) / 255) << 24;
+        for (int i = 0; i < 24; i += 8)
+            out |= static_cast<std::uint32_t>((static_cast<int>(color >> i & 255u) * a * 255 + static_cast<int>(at >> i & 255u) * under * (255 - a)) / all) << i;
+        at = out;
+    }
+    // One line of text; `unit` is one font pixel in screen pixels, a letter is 6 of them with its gap. `edge`: black round it, for text over the running game
+    void text(int x, int y, float unit, const std::string &line, std::uint32_t color, bool edge = false) {
+        std::vector<std::pair<int, bool>> glyphs;
+        for (std::size_t i = 0; i < line.size(); ++i) {
+            unsigned c = static_cast<unsigned char>(line[i]);
+            bool accent = false;
+            if ((c & 0xE0) == 0xC0 && i + 1 < line.size()) {  // the accented letters of the western languages
+                c = (c & 31u) << 6 | (static_cast<unsigned char>(line[++i]) & 63u);
+                static const char *const kBase = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYPSAAAAAAACEEEEIIIIDNOOOOO/OUUUUYPY";
+                if (c >= 0xC0 && c <= 0xFF) { accent = true; c = static_cast<unsigned char>(kBase[c - 0xC0]); }
+                else c = '?';
+            } else if (c >= 128) {
+                if ((c & 0xC0) == 0x80) continue;
+                c = '?';
+            }
+            if (c >= 'a' && c <= 'z') c -= 32;
+            if (c >= '{') c -= 26;
+            glyphs.emplace_back(c >= 32 && c - 32 < std::size(kFont) ? static_cast<int>(c) - 32 : '?' - 32, accent);
+        }
+        const std::uint32_t behind = color == kBarText || color == kBarDim ? kNavy : color == kDim ? rgba(14, 28, 96, 255) : kBlue;
+        const int off = std::max(1, static_cast<int>(unit * 0.6f + 0.5f));
+        const std::uint32_t foot = mix(color, color == kBarText ? rgba(190, 206, 255, 255) : rgba(110, 160, 255, 255), color == kDim ? 0.1f : 0.55f);
+        for (int pass = edge ? 0 : 1; pass < 3; ++pass) {
+            float left = static_cast<float>(x);
+            for (const auto &[glyph, accent] : glyphs) {
+                const Mask &m = mask_of(glyph, unit, accent);
+                const int gx = static_cast<int>(left + 0.5f) - 1, gy = y - 1;
+                for (int j = 0; j < m.h; ++j) {
+                    const std::uint32_t now = pass == 2 ? mix(color, foot, std::clamp((static_cast<float>(j) / unit - 2.6f) / 3.6f, 0.0f, 1.0f)) : 0;
+                    for (int i = 0; i < m.w; ++i) {
+                        const int cover = m.cover[static_cast<std::size_t>(j) * m.w + i];
+                        if (!cover) continue;
+                        if (pass == 2) dot(gx + i, gy + j, now, cover);
+                        else if (pass == 1) for (int k = 1; k <= off; ++k) dot(gx + i + k, gy + j + k, behind, cover);
+                        else for (int dy = -off; dy <= 2 * off; dy += off) for (int dx = -off; dx <= 2 * off; dx += off) dot(gx + i + dx, gy + j + dy, rgba(0, 0, 0, 200), cover);
+                    }
+                }
+                left += 6.0f * unit;
+            }
         }
     }
+    // the ground of a page: night blue that lets the game through, a little lighter at the top
+    void panel() {
+        for (int j = 0; j < p.height; ++j) {
+            const std::uint32_t color = mix(rgba(20, 26, 92, 150), rgba(4, 6, 30, 170), static_cast<float>(j) / static_cast<float>(std::max(1, p.height - 1)));
+            for (int i = 0; i < p.width; ++i) p.rgba[static_cast<std::size_t>(j) * p.width + i] = color;
+        }
+        const int line = std::max(1, p.height / 400);
+        for (int side = 0; side < 2; ++side)
+            for (int j = 0; j < line; ++j)
+                for (int i = 0; i < p.width; ++i) {
+                    const float t = 1.0f - std::fabs(2.0f * static_cast<float>(i) / static_cast<float>(p.width) - 1.0f);
+                    dot(i, side ? p.height - 1 - j : j, kFrame, static_cast<int>(255.0f * std::min(1.0f, 2.0f * t)));
+                }
+    }
+    void rule(int x, int y, int w, int h) {  // strong at the left, gone at the right
+        for (int i = 0; i < w; ++i)
+            for (int j = 0; j < h; ++j) dot(x + i, y + j, kFrame, 235 - 215 * i / std::max(1, w));
+    }
+    // a cell of the power meter: round corners, light at the top; `level` 0 off, 1 lit, 2 a warning
+    void cell(int x, int y, int w, int h, int level) {
+        static constexpr std::uint32_t kTop[] = {rgba(92, 90, 190, 235), rgba(112, 146, 255, 252), rgba(255, 168, 92, 252)},
+                                       kFoot[] = {rgba(42, 38, 118, 235), rgba(34, 52, 196, 252), rgba(176, 52, 22, 252)},
+                                       kRim[] = {rgba(132, 132, 226, 235), rgba(206, 224, 255, 255), rgba(255, 224, 180, 255)};
+        const float r = std::max(1.5f, std::min(static_cast<float>(h) * 0.24f, 9.0f)), rim = std::max(1.0f, static_cast<float>(h) / 22.0f);
+        for (int j = 0; j < h; ++j) {
+            const std::uint32_t color = mix(kTop[level], kFoot[level], static_cast<float>(j) / static_cast<float>(std::max(1, h - 1)));
+            for (int i = 0; i < w; ++i) {
+                const float cx = static_cast<float>(std::min(i, w - 1 - i)) + 0.5f, cy = static_cast<float>(std::min(j, h - 1 - j)) + 0.5f;
+                const float d = cx < r && cy < r ? r - std::hypot(r - cx, r - cy) : std::min(cx, cy);  // how far inside
+                if (d <= -0.5f) continue;
+                const float edge = std::clamp(rim + 0.5f - d, 0.0f, 1.0f) * (j < h / 2 ? 1.0f : 0.35f);
+                dot(x + i, y + j, mix(color, kRim[level], edge), static_cast<int>(255.0f * std::clamp(d + 0.5f, 0.0f, 1.0f)));
+            }
+        }
+    }
+    void bar(int x, int y, int w, int h) { cell(x, y, w, h, 1); }
 };
+
+// The whole window goes dark behind a page, as behind the game's own menus
+void over_dark(int width, int height, Picture &out) {
+    if (width <= 0 || height <= 0) return;
+    Picture all;
+    all.width = std::max(width, out.x + out.width);
+    all.height = std::max(height, out.y + out.height);
+    const std::uint32_t dark = rgba(0, 1, 10, 150);
+    all.rgba.assign(static_cast<std::size_t>(all.width) * all.height, dark);
+    Canvas c{all};
+    for (int j = 0; j < out.height; ++j)
+        for (int i = 0; i < out.width; ++i) c.dot(out.x + i, out.y + j, out.rgba[static_cast<std::size_t>(j) * out.width + i], 255);
+    out = std::move(all);
+}
 
 // The empty space of a page, in font pixels. Every page is: edge, title, line, rows (with `gap` between groups of them), line, a few lines of
 // small print, edge.
@@ -213,8 +370,8 @@ std::string entry_text(int i, const Values &v, bool quit_armed, bool usable) {
     }
     switch (kCommands[i]) {
     case Command::resume: return "Resume";
-    case Command::save: return "Quick save";
-    case Command::load: return "Quick load";
+    case Command::saves: return "Save states";
+    case Command::load: return "Load state:  " + (v.load_name.empty() ? "none yet" : cut(v.load_name, 20));
     case Command::look: return "Picture look:  < " + v.look + " >";
     case Command::scale: {
         static const char *const kSize[] = {" (480p)", " (720p)", " (1080p)", " (4K)"};
@@ -247,6 +404,10 @@ std::string entry_text(int i, const Values &v, bool quit_armed, bool usable) {
         return std::string("Widescreen:  < ") + (v.widescreen ? "16:9" : "4:3") + " >";
     case Command::fullscreen: return std::string("Full screen: ") + (v.fullscreen ? "on" : "off");
     case Command::sound: return v.mute ? "Sound: muted" : "Sound: volume " + std::to_string(v.volume) + "%";
+    case Command::all_stages: return std::string("Stage select:  < ") + (v.all_stages ? "everything open" : "as saved") + " >";
+    case Command::rank_meter: return std::string("Rank meter:  < ") + (v.rank_meter ? "on" : "off") + " >";
+    case Command::replays: return "Replays";
+    case Command::view_page: return std::string("Hitbox and shots: hitbox ") + (v.hitbox ? "on" : "off");
     case Command::keys: return "Show keys";
     case Command::change_keys: return "Change keys";
     case Command::quit: return quit_armed ? "Really quit?  Enter / Cross again" : "Quit the game";
@@ -305,7 +466,10 @@ bool Menu::usable(int entry) const {
 
 int Menu::count() const {
     if (page_ == Page::sound) return kSoundRowCount + 1;
+    if (page_ == Page::view) return kViewRowCount + 1;
     if (page_ == Page::lobby) return lobby_rooms_ + 3;
+    if (page_ == Page::replays) return replay_rows_ + (replay_on_ ? 2 : 1);
+    if (page_ == Page::saves) return save_rows_ + 3;
     if (page_ != Page::keys) return kEntries;
     return header_rows() + table_rows() + footer_rows();
 }
@@ -317,6 +481,233 @@ void Menu::set_input_mode(int mode) {
     const int n = count();
     if (selected_ >= n) selected_ = std::max(0, n - 1);
     fit();
+}
+
+// ---- the Save states page ----
+
+namespace {
+constexpr int kSaveRows = 12, kSaveChars = 69, kSaveCells = 4;
+constexpr const char *kSaveCell[kSaveCells] = {"Load", "Rename", "Delete", "Back"};
+constexpr int kBoardWide = 13, kBoardRows = 4, kBoardKeys = 4;  // and a last row with four long keys
+constexpr const char *kBoard[kBoardRows] = {"ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "0123456789-.:", "!?'()+/&#,=*_"};
+constexpr const char *kBoardKey[kBoardKeys] = {"Space", "Erase", "Cancel", "OK"};
+}  // namespace
+
+void Menu::open_page(Page page) {
+    page_ = page;
+    selected_ = 0;
+    top_ = 0;
+    save_action_ = -1;
+    save_armed_ = naming_ = false;
+    stop_capture();
+    defaults_popup_ = false;
+}
+
+void Menu::open_saves() {
+    main_selected_ = static_cast<int>(std::find(std::begin(kCommands), std::end(kCommands), Command::saves) - std::begin(kCommands));
+    open_page(Page::saves);
+    save_top_ = 0;
+}
+
+void Menu::open_keys_at(int row, CaptureColumn col) {
+    main_selected_ = static_cast<int>(std::find(std::begin(kCommands), std::end(kCommands), Command::change_keys) - std::begin(kCommands));
+    open_page(Page::keys);
+    active_col_ = col;
+    selected_ = header_rows() + row;
+    fit();
+}
+
+void Menu::set_saves(int count) {
+    if (count != save_rows_ && selected_ == save_rows_ + 2) selected_ = count + 2;  // "Back" stays "Back"
+    save_rows_ = count;
+    selected_ = std::clamp(selected_, 0, save_rows_ + 2);
+    if (save_index() < 0) { save_action_ = -1; save_armed_ = naming_ = false; }
+    fit_saves();
+}
+
+void Menu::show_save(int index) {
+    selected_ = std::clamp(index, 0, std::max(0, save_rows_ - 1)) + 2;
+    save_action_ = -1;
+    fit_saves();
+}
+
+void Menu::fit_saves() {
+    const int i = save_index();
+    if (i >= 0) {
+        if (i < save_top_) save_top_ = i;
+        if (i >= save_top_ + save_shown_) save_top_ = i - save_shown_ + 1;
+    } else save_top_ = selected_ < 2 ? 0 : save_rows_;
+    save_top_ = std::clamp(save_top_, 0, std::max(0, save_rows_ - save_shown_));
+}
+
+void Menu::start_naming(const std::string &name, int most) {
+    save_action_ = -1;
+    naming_ = true;
+    name_ = name;
+    name_most_ = most;
+    name_x_ = 3;  // OK
+    name_y_ = kBoardRows;
+}
+
+void Menu::type(const std::string &letters) {
+    for (std::size_t i = 0; i < letters.size();) {
+        const unsigned char c = static_cast<unsigned char>(letters[i]);
+        const std::size_t n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+        if (c >= 32 && c != 127 && n <= 2 && static_cast<int>(letters_of(name_)) < name_most_) name_ += letters.substr(i, n);
+        i += n;
+    }
+}
+
+void Menu::erase() {
+    while (!name_.empty() && (static_cast<unsigned char>(name_.back()) & 0xC0) == 0x80) name_.pop_back();
+    if (!name_.empty()) name_.pop_back();
+}
+
+void Menu::name_step(int dx, int dy) {
+    const int rows = kBoardRows + 1, was = name_y_;
+    name_y_ = (name_y_ + dy + rows) % rows;
+    if (was != kBoardRows && name_y_ == kBoardRows) name_x_ = std::min(name_x_ * kBoardKeys / kBoardWide, kBoardKeys - 1);
+    if (was == kBoardRows && name_y_ != kBoardRows) name_x_ = (2 * name_x_ + 1) * kBoardWide / (2 * kBoardKeys);
+    const int wide = name_y_ == kBoardRows ? kBoardKeys : kBoardWide;
+    name_x_ = (name_x_ + dx + wide) % wide;
+}
+
+Command Menu::name_done() {
+    naming_ = false;
+    return Command::save_named;
+}
+
+Command Menu::name_press() {
+    if (name_y_ < kBoardRows) type(std::string(1, kBoard[name_y_][name_x_]));
+    else if (name_x_ == 0) type(" ");
+    else if (name_x_ == 1) erase();
+    else if (name_x_ == 2) naming_ = false;
+    else return name_done();
+    return Command::none;
+}
+
+void Menu::draw_saves(int window_width, int window_height, const Values &values, Picture &out) {
+    set_saves(static_cast<int>(values.saves.size()));
+    const int pad = 8, bar_pad = 5, units_w = 2 * pad + 2 * bar_pad + kSaveChars * 6;
+    const int list = kSaveRows;  // always the same size: naming needs the room
+    const PageSize page = page_size(window_width, window_height, {units_w, 238, 14, 3, list, 1, 2, 2, kSaveRows + 3});
+    const int s = page.letters, row_h = page.row, text_dy = page.text_y();
+    save_shown_ = std::max(1, page.scrolling);
+    fit_saves();
+    out.width = units_w * s;
+    out.height = page.height;
+    out.x = std::max(0, (window_width - out.width) / 2);
+    out.y = std::max(0, (window_height - out.height) / 2);
+    out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
+    Canvas c{out};
+    c.panel();
+    const int text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s, right = out.width - text_x;
+    const auto column = [&](int letter) { return text_x + letter * 6 * s; };
+    int y = page.space.edge * s;
+    c.text(text_x, y, s * kTitleSize, "Save states", kTitle);
+    const std::string where = (save_rows_ > save_shown_ ? std::to_string(save_top_ + 1) + "-" + std::to_string(save_top_ + save_shown_) + " of " : "") + std::to_string(save_rows_) +
+                              (save_rows_ > save_shown_ ? "" : " of " + std::to_string(values.saves_most));
+    c.text(right - static_cast<int>(where.size()) * 6 * s, y + s, s, where, kDim);
+    y += page.space.title * s;
+    c.rule(pad * s, y, inner_w, std::max(1, s / 2));
+    y += page.space.after_line * s;
+    entry_x_ = out.x + pad * s;
+    entry_w_ = inner_w;
+    entry_h_ = row_h;
+    const bool over = save_action_ >= 0 || naming_;
+    const auto row = [&](int index, const std::string &text, const std::string &end, bool dim = false) {
+        const bool lit = index == selected_;
+        if (lit) c.bar(pad * s, y, inner_w, row_h);
+        c.text(text_x, y + text_dy, s, cut(text, kSaveChars), lit ? kBarText : dim ? kDim : kText);
+        c.text(right - static_cast<int>(letters_of(end)) * 6 * s, y + text_dy, s, end, lit ? kBarDim : kDim);
+        y += row_h;
+    };
+    header_y_ = out.y + y;
+    const bool full = save_rows_ >= values.saves_most;
+    row(0, full ? "Full - delete a state to make room" : "Save a new state", full ? "" : "as the game is now", full);
+    row(1, "Load button:  " + values.load_bind, "change");
+    y += page.space.gap * s;
+    rows_y_ = out.y + y;
+    const int rows_end = y + save_shown_ * row_h;
+    if (!save_rows_) row(-1, "None yet.", "", true);
+    for (int i = save_top_; i < std::min(save_rows_, save_top_ + save_shown_); ++i, y += row_h) {
+        const Values::SaveRow &save = values.saves[static_cast<std::size_t>(i)];
+        const bool lit = i + 2 == selected_;
+        const std::uint32_t color = lit ? kBarText : kText, soft = lit ? kBarDim : kDim;
+        if (lit) c.bar(pad * s, y, inner_w, row_h);
+        c.text(text_x, y + text_dy, s, cut(save.name, 28), color);
+        c.text(column(30), y + text_dy, s, save.stage, soft);
+        c.text(column(49 - static_cast<int>(save.score.size())), y + text_dy, s, save.score, soft);
+        c.text(column(51), y + text_dy, s, save.date, soft);
+        if (save.active) c.text(column(64), y + text_dy, s, "<LOAD", lit ? kBarText : kGold);
+    }
+    y = rows_end;
+    y += page.space.gap * s;
+    footer_y_ = out.y + y;
+    row(save_rows_ + 2, "Back", "");
+    y += page.space.before_line * s;
+    c.rule(pad * s, y, inner_w, std::max(1, s / 2));
+    y += page.space.below_line * s;
+    c.text(text_x, y, s, cut(!values.save_note.empty() ? values.save_note : "The load button gives back the state with the mark <LOAD.", kSaveChars), kTitle);
+    y += page.space.print * s;
+    c.text(text_x, y, s, "Enter/Cross: choose  R/Triangle: rename  Del/Square: delete", kDim);
+    if (over) c.fill(0, 0, out.width, out.height, rgba(2, 4, 18, 150));
+    if (naming_) { draw_naming(out, s); return; }
+    if (save_action_ < 0) return;
+    // the meter: what can be done with the state
+    const Values::SaveRow &save = values.saves[static_cast<std::size_t>(save_index())];
+    const int cell_w = 62 * s, gap = 2 * s, box_w = kSaveCells * cell_w + (kSaveCells - 1) * gap + 24 * s, box_h = 56 * s;
+    const int bx = (out.width - box_w) / 2, by = (out.height - box_h) / 2;
+    c.fill(bx, by, box_w, box_h, kPopupBg);
+    c.rule(bx, by, box_w, std::max(1, s / 2));
+    c.rule(bx, by + box_h - std::max(1, s / 2), box_w, std::max(1, s / 2));
+    c.text(bx + 12 * s, by + 10 * s, s * 1.2f, cut(save.name, 28), kText);
+    cell_x_ = out.x + bx + 12 * s;
+    cell_y_ = out.y + by + 30 * s;
+    cell_w_ = cell_w + gap;
+    cell_h_ = 16 * s;
+    for (int i = 0; i < kSaveCells; ++i) {
+        const bool lit = i == save_action_, sure = i == 2 && save_armed_;
+        const int x = bx + 12 * s + i * (cell_w + gap);
+        const std::string word = sure ? "Sure?" : kSaveCell[i];
+        c.cell(x, by + 30 * s, cell_w, cell_h_, sure ? 2 : lit ? 1 : 0);
+        c.text(x + (cell_w - static_cast<int>(word.size()) * 6 * s) / 2, by + 30 * s + (cell_h_ - 7 * s) / 2, s, word, lit ? kBarText : kBarDim);
+    }
+}
+
+void Menu::draw_naming(Picture &out, int s) {
+    Canvas c{out};
+    const int key = 17 * s, high = 15 * s, box_w = kBoardWide * key + 24 * s, box_h = (kBoardRows + 1) * high + 74 * s;
+    const int bx = (out.width - box_w) / 2, by = (out.height - box_h) / 2;
+    c.fill(bx, by, box_w, box_h, kPopupBg);
+    c.rule(bx, by, box_w, std::max(1, s / 2));
+    c.rule(bx, by + box_h - std::max(1, s / 2), box_w, std::max(1, s / 2));
+    c.text(bx + 12 * s, by + 9 * s, s * 1.2f, "Name", kTitle);
+    const std::string left = std::to_string(letters_of(name_)) + "/" + std::to_string(name_most_);
+    c.text(bx + box_w - 12 * s - static_cast<int>(left.size()) * 6 * s, by + 10 * s, s, left, kDim);
+    c.fill(bx + 12 * s, by + 22 * s, box_w - 24 * s, 15 * s, rgba(2, 3, 20, 255));
+    c.rule(bx + 12 * s, by + 37 * s, box_w - 24 * s, std::max(1, s / 2));
+    c.text(bx + 16 * s, by + 26 * s, s * 1.15f, name_, kText);
+    c.fill(bx + 16 * s + static_cast<int>(static_cast<float>(letters_of(name_)) * 6.9f * static_cast<float>(s)) + s, by + 25 * s, std::max(1, s), 9 * s, kGold);
+    const int gx = bx + 12 * s, gy = by + 43 * s;
+    cell_x_ = out.x + gx;
+    cell_y_ = out.y + gy;
+    cell_w_ = key;
+    cell_h_ = high;
+    for (int r = 0; r < kBoardRows; ++r)
+        for (int i = 0; i < kBoardWide; ++i) {
+            const bool lit = r == name_y_ && i == name_x_;
+            if (lit) c.cell(gx + i * key, gy + r * high, key - s, high - s, 1);
+            c.text(gx + i * key + (key - 7 * s) / 2, gy + r * high + (high - 8 * s) / 2, s, std::string(1, kBoard[r][i]), lit ? kBarText : kText);
+        }
+    const int wide = kBoardWide * key / kBoardKeys;
+    for (int i = 0; i < kBoardKeys; ++i) {
+        const bool lit = name_y_ == kBoardRows && i == name_x_;
+        const std::string word = kBoardKey[i];
+        c.cell(gx + i * wide, gy + kBoardRows * high + s, wide - 2 * s, high, lit ? 1 : 0);
+        c.text(gx + i * wide + (wide - 2 * s - static_cast<int>(word.size()) * 6 * s) / 2, gy + kBoardRows * high + s + (high - 7 * s) / 2, s, word, lit ? kBarText : kBarDim);
+    }
+    c.text(bx + 12 * s, by + box_h - 12 * s, s, "Enter/Start: done  Esc: cancel", kDim);
 }
 
 int Menu::key_row() const {
@@ -384,6 +775,8 @@ void Menu::fit() {
 
 bool Menu::back() {
     if (page_ == Page::main) return false;
+    if (naming_) { naming_ = false; return true; }
+    if (save_action_ >= 0) { save_action_ = -1; save_armed_ = false; return true; }
     if (defaults_popup_) {
         defaults_popup_cancel();
         return true;
@@ -397,6 +790,8 @@ bool Menu::back() {
 
 void Menu::open() {
     open_ = true;
+    save_action_ = -1;
+    save_armed_ = naming_ = false;
     quit_armed_ = false;
     page_ = Page::main;
     stop_capture();
@@ -411,6 +806,8 @@ void Menu::move(int delta) {
         defaults_popup_choice_ = (defaults_popup_choice_ + (delta != 0 ? 1 : 0)) % 2;
         return;
     }
+    if (naming_) { name_step(0, delta); return; }
+    if (save_action_ >= 0) return;
     quit_armed_ = false;
     const int n = count();
     if (n <= 0) return;
@@ -418,9 +815,73 @@ void Menu::move(int delta) {
     while (page_ == Page::main && !usable(selected_)) selected_ = (selected_ + (delta < 0 ? n - 1 : 1)) % n;
     if (page_ == Page::keys) fit();
     if (page_ == Page::lobby) fit_lobby();
+    if (page_ == Page::replays) { replay_armed_ = -1; fit_replays(); }
+    if (page_ == Page::saves) fit_saves();
+}
+
+void Menu::open_replays() {
+    main_selected_ = static_cast<int>(std::find(std::begin(kCommands), std::end(kCommands), Command::replays) - std::begin(kCommands));
+    page_ = Page::replays;
+    selected_ = 0;
+    replay_top_ = 0;
+    replay_armed_ = -1;
+}
+
+void Menu::set_replays(int count, bool playing) {
+    replay_rows_ = count;
+    replay_on_ = playing;
+    selected_ = std::clamp(selected_, 0, replay_rows_ + (replay_on_ ? 1 : 0));
+    fit_replays();
+}
+
+void Menu::fit_replays() {
+    const int i = replay_index();
+    if (i >= 0) {
+        if (i < replay_top_) replay_top_ = i;
+        if (i >= replay_top_ + replay_shown_) replay_top_ = i - replay_shown_ + 1;
+    } else if (selected_ > 0) replay_top_ = replay_rows_;  // on "Back": the end of the list
+    replay_top_ = std::clamp(replay_top_, 0, std::max(0, replay_rows_ - replay_shown_));
+}
+
+Command Menu::ask_delete() {
+    if (page_ == Page::saves && save_index() >= 0 && !naming_) {  // the meter opens on Delete; once more: it asks; once more: yes
+        if (save_action_ == 2 && save_armed_) { save_action_ = -1; save_armed_ = false; return Command::save_delete; }
+        save_action_ = 2;
+        save_armed_ = true;
+        return Command::none;
+    }
+    const int i = replay_index();
+    if (page_ != Page::replays || i < 0) return Command::none;
+    if (replay_armed_ == i) {
+        replay_armed_ = -1;
+        return Command::replay_delete;
+    }
+    replay_armed_ = i;
+    return Command::none;
 }
 
 Command Menu::choose() {
+    if (page_ == Page::saves) {
+        if (naming_) return name_press();
+        if (save_action_ >= 0) {
+            if (save_action_ == 2) return ask_delete();
+            const int what = save_action_;
+            save_action_ = -1;
+            return what == 0 ? Command::save_load : what == 1 ? Command::save_name : Command::none;
+        }
+        if (selected_ == 0) return Command::save_new;
+        if (selected_ == 1) return Command::save_bind;
+        if (save_index() >= 0) { save_action_ = 0; save_armed_ = false; return Command::none; }
+        back();
+        return Command::none;
+    }
+    if (page_ == Page::replays) {
+        replay_armed_ = -1;
+        if (replay_on_ && selected_ == 0) return Command::replay_stop;
+        if (replay_index() >= 0) return Command::replay_play;
+        back();
+        return Command::none;
+    }
     if (page_ == Page::lobby) {
         if (selected_ == 0) return Command::lobby_host;
         if (selected_ == 1) return Command::lobby_refresh;
@@ -452,15 +913,28 @@ Command Menu::choose() {
         back();
         return Command::none;
     }
+    if (page_ == Page::view) {
+        if (selected_ < kViewRowCount) return kViewRows[selected_];
+        back();
+        return Command::none;
+    }
     if (page_ == Page::sound) {
         if (selected_ < kSoundRowCount) return kSoundRows[selected_];
         back();
         return Command::none;
     }
     const Command c = kCommands[selected_];
-    if (c == Command::change_keys || c == Command::sound) {
+    if (c == Command::replays) {
+        open_replays();
+        return c;
+    }
+    if (c == Command::saves) {
+        open_saves();
+        return c;
+    }
+    if (c == Command::change_keys || c == Command::sound || c == Command::view_page) {
         main_selected_ = selected_;
-        page_ = c == Command::sound ? Page::sound : Page::keys;
+        page_ = c == Command::sound ? Page::sound : c == Command::view_page ? Page::view : Page::keys;
         selected_ = 0;
         top_ = 0;
         stop_capture();
@@ -485,6 +959,11 @@ Command Menu::choose() {
 }
 
 Command Menu::side(int delta) {
+    if (page_ == Page::saves) {
+        if (naming_) name_step(delta < 0 ? -1 : 1, 0);
+        else if (save_action_ >= 0) { save_action_ = (save_action_ + (delta < 0 ? kSaveCells - 1 : 1)) % kSaveCells; save_armed_ = false; }
+        return Command::none;
+    }
     if (page_ == Page::keys) {
         if (defaults_popup_) {
             if (delta != 0) defaults_popup_choice_ = (defaults_popup_choice_ + 1) % 2;
@@ -498,17 +977,41 @@ Command Menu::side(int delta) {
         }
         return Command::none;
     }
+    if (page_ == Page::view) return selected_ < kViewRowCount ? kViewRows[selected_] : Command::none;
     if (page_ == Page::sound) return selected_ < kSoundRowCount ? kSoundRows[selected_] : Command::none;
-    if (page_ == Page::lobby) return Command::none;
+    if (page_ == Page::lobby || page_ == Page::replays) return Command::none;
     const Command c = kCommands[selected_];
     return c == Command::look || c == Command::renderer || c == Command::scale || c == Command::sharp_2d || c == Command::deinterlace ||
-                   c == Command::bilinear || c == Command::overscan || c == Command::widescreen || c == Command::fullscreen ||
+                   c == Command::bilinear || c == Command::overscan || c == Command::widescreen || c == Command::fullscreen || c == Command::all_stages || c == Command::rank_meter ||
                    (c == Command::tex_pack && tex_pack_usable_)
                ? c
                : Command::none;
 }
 
 bool Menu::select_at(int x, int y) {
+    if (page_ == Page::saves) {
+        if (naming_) {
+            if (cell_w_ <= 0 || x < cell_x_ || y < cell_y_) return false;
+            const int r = (y - cell_y_) / cell_h_, wide = kBoardWide * cell_w_;
+            if (r > kBoardRows || x >= cell_x_ + wide) return false;
+            name_y_ = r;
+            name_x_ = r == kBoardRows ? std::min((x - cell_x_) * kBoardKeys / wide, kBoardKeys - 1) : (x - cell_x_) / cell_w_;
+            return true;
+        }
+        if (save_action_ >= 0) {
+            if (cell_w_ <= 0 || x < cell_x_ || y < cell_y_ || y >= cell_y_ + cell_h_ || x >= cell_x_ + kSaveCells * cell_w_) return false;
+            const int now = (x - cell_x_) / cell_w_;
+            if (now != save_action_) save_armed_ = false;
+            save_action_ = now;
+            return true;
+        }
+        if (entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_) return false;
+        if (y >= header_y_ && y < header_y_ + 2 * entry_h_) selected_ = (y - header_y_) / entry_h_;
+        else if (y >= rows_y_ && y < rows_y_ + std::min(save_shown_, save_rows_) * entry_h_) selected_ = 2 + save_top_ + (y - rows_y_) / entry_h_;
+        else if (y >= footer_y_ && y < footer_y_ + entry_h_) selected_ = save_rows_ + 2;
+        else return false;
+        return true;
+    }
     if (page_ == Page::keys) {
         if (defaults_popup_) {
             const int hit = defaults_popup_hit(x, y);
@@ -542,6 +1045,23 @@ bool Menu::select_at(int x, int y) {
         fit_lobby();
         return true;
     }
+    if (page_ == Page::replays) {
+        if (entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_) return false;
+        const int was = selected_;
+        if (replay_on_ && y >= header_y_ && y < header_y_ + entry_h_) selected_ = 0;
+        else if (y >= rows_y_ && y < rows_y_ + std::min(replay_shown_, replay_rows_) * entry_h_) selected_ = (replay_on_ ? 1 : 0) + replay_top_ + (y - rows_y_) / entry_h_;
+        else if (y >= footer_y_ && y < footer_y_ + entry_h_) selected_ = replay_rows_ + (replay_on_ ? 1 : 0);
+        else return false;
+        if (selected_ != was) replay_armed_ = -1;
+        return true;
+    }
+    if (page_ == Page::view) {
+        if (entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_) return false;
+        if (y >= rows_y_ && y < rows_y_ + kViewRowCount * entry_h_) selected_ = (y - rows_y_) / entry_h_;
+        else if (y >= footer_y_ && y < footer_y_ + entry_h_) selected_ = kViewRowCount;
+        else return false;
+        return true;
+    }
     if (page_ == Page::sound) {
         if (entry_h_ <= 0 || x < entry_x_ || x >= entry_x_ + entry_w_) return false;
         if (y >= rows_y_ && y < rows_y_ + kSoundRowCount * entry_h_) selected_ = (y - rows_y_) / entry_h_;
@@ -567,9 +1087,9 @@ bool Menu::select_at(int x, int y) {
 }
 
 void Menu::draw_keys(int window_width, int window_height, const Values &values, Picture &out) {
-    static const std::string kTitleText = "Controls - the game waits";
+    static const std::string kTitleText = "Controls";
     static const std::string kHint = "Enter/click: bind  Left/Right: mode/col  Esc/Circle: back";
-    static const std::string kFixed = "Not usable: F1 F2 F5 F8 F9 F11 (the program's)";
+    static const std::string kFixed = "Not usable: F1-F6 F9 F11 (the program's)";
     input_mode_ = std::clamp(values.input_mode, 0, 1);
     key_rows_ = static_cast<int>(values.key_rows.size());
     const int h_rows = header_rows();
@@ -590,11 +1110,7 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
     out.y = std::max(0, (window_height - out.height) / 2);
     out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
     Canvas c{out};
-    const int frame = std::max(1, s / 2);
-    c.fill(0, 0, out.width, frame, kFrame);
-    c.fill(0, out.height - frame, out.width, frame, kFrame);
-    c.fill(0, 0, frame, out.height, kFrame);
-    c.fill(out.width - frame, 0, frame, out.height, kFrame);
+    c.panel();
 
     const auto fit_text = [](const std::string &t, std::size_t max) { return t.size() <= max ? t : t.substr(0, max - 3) + "..."; };
     const int text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s;
@@ -609,13 +1125,13 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
     cap_x_ = cap_y_ = cap_w_ = cap_h_ = 0;
 
     int y = page.space.edge * s;
-    c.text(text_x, y, s, kTitleText, kTitle);
+    c.text(text_x, y, s * kTitleSize, kTitleText, kTitle);
     if (t_rows > shown) {
         const std::string where = std::to_string(top_ + 1) + "-" + std::to_string(top_ + shown) + " of " + std::to_string(t_rows);
         c.text(out.width - text_x - static_cast<int>(where.size()) * 6 * s + s, y, s, where, kDim);
     }
     y += page.space.title * s;
-    c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
+    c.rule(pad * s, y, inner_w, std::max(1, s / 2));
     y += page.space.after_line * s;
 
     entry_x_ = out.x + pad * s;
@@ -625,7 +1141,7 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
 
     const auto full_row = [&](int index, const std::string &text) {
         const bool lit = !defaults_popup_ && index == selected_;
-        if (lit) c.fill(pad * s, y, inner_w, row_h, kBar);
+        if (lit) c.bar(pad * s, y, inner_w, row_h);
         c.text(text_x, y + text_dy, s, fit_text(text, kKeysPageChars), lit ? kBarText : kText);
         y += row_h;
     };
@@ -669,7 +1185,7 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
             const std::string prompt = "Press input... (" + std::to_string(capture_.last_shown_sec) + ")";
             c.text(km_x_rel, y + text_dy, s, fit_text(prompt, km_chars), kText);
         } else {
-            if (lit_km) c.fill(km_x_rel - 2 * s, y, km_w_px, row_h, kBar);
+            if (lit_km) c.bar(km_x_rel - 2 * s, y, km_w_px, row_h);
             c.text(km_x_rel, y + text_dy, s, fit_text(row.keys, km_chars), lit_km ? kBarText : kText);
         }
 
@@ -682,7 +1198,7 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
             const std::string prompt = "Press input... (" + std::to_string(capture_.last_shown_sec) + ")";
             c.text(pad_x_rel, y + text_dy, s, fit_text(prompt, pad_chars), kText);
         } else {
-            if (lit_pad) c.fill(pad_x_rel - 2 * s, y, pad_w_px, row_h, kBar);
+            if (lit_pad) c.bar(pad_x_rel - 2 * s, y, pad_w_px, row_h);
             c.text(pad_x_rel, y + text_dy, s, fit_text(row.pad, pad_chars), lit_pad ? kBarText : kText);
         }
         y += row_h;
@@ -694,7 +1210,7 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
     full_row(h_rows + t_rows + 1, "Back");
 
     y += page.space.before_line * s;
-    c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
+    c.rule(pad * s, y, inner_w, std::max(1, s / 2));
     y += page.space.below_line * s;
     c.text(text_x, y, s, fit_text(values.key_note, kKeysPageChars), kTitle);
     y += page.space.print * s;
@@ -714,10 +1230,8 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
         const int px = (out.width - pw) / 2;
         const int py = (out.height - ph) / 2;
         c.fill(px, py, pw, ph, kPopupBg);
-        c.fill(px, py, pw, frame, kTitle);
-        c.fill(px, py + ph - frame, pw, frame, kTitle);
-        c.fill(px, py, frame, ph, kTitle);
-        c.fill(px + pw - frame, py, frame, ph, kTitle);
+        c.rule(px, py, pw, std::max(1, s / 2));
+        c.rule(px, py + ph - std::max(1, s / 2), pw, std::max(1, s / 2));
 
         c.text(px + 10 * s, py + 10 * s, s, p_title, kTitle);
         c.text(px + 10 * s, py + 26 * s, s, fit_text(p_body, static_cast<std::size_t>(std::max(10, pw / (6 * s) - 3))), kText);
@@ -729,9 +1243,9 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values, 
 
         const bool yes_lit = defaults_popup_choice_ == 0;
         const bool cancel_lit = defaults_popup_choice_ == 1;
-        c.fill(yes_x, btn_y, btn_w, btn_h, yes_lit ? kBar : kRowHighlight);
+        c.cell(yes_x, btn_y, btn_w, btn_h, yes_lit ? 1 : 0);
         c.text(yes_x + (btn_w - 3 * 6 * s) / 2, btn_y + 3 * s, s, "Yes", yes_lit ? kBarText : kText);
-        c.fill(cancel_x, btn_y, btn_w, btn_h, cancel_lit ? kBar : kRowHighlight);
+        c.cell(cancel_x, btn_y, btn_w, btn_h, cancel_lit ? 1 : 0);
         c.text(cancel_x + (btn_w - 6 * 6 * s) / 2, btn_y + 3 * s, s, "Cancel", cancel_lit ? kBarText : kText);
 
         popup_yes_x_ = out.x + yes_x;
@@ -752,11 +1266,12 @@ int Menu::volume_at(int x, int y, bool dragging) const {
 }
 
 void Menu::draw_sound(int window_width, int window_height, const Values &values, Picture &out) {
-    static const std::string kTitleText = "Sound - the game waits", kHint = "Left / right: change     Esc / Circle: back";
-    static const char *const kLabels[kSoundRowCount] = {"Volume", "Mute", "Mute in the background", "Output device", "When the game is slow"};
+    static const std::string kTitleText = "Sound", kHint = "Left / right: change     Esc / Circle: back";
+    static const char *const kLabels[kSoundRowCount] = {"Volume", "Mute", "Music", "Mute in the background", "Output device", "When the game is slow"};
     // what the highlighted row does, at most kSoundPageChars letters
     static const char *const kHelp[kSoundRowCount + 1] = {"A short tone lets you hear the new volume.",
                                                           "No sound at all. The game itself runs on as before.",
+                                                          "Off: only the sound effects are heard.",
                                                           "Silent while another window is in front.",
                                                           "Where the sound comes out. It changes at once.",
                                                           "Stretched: slower, no gaps. As it comes: with gaps.", ""};
@@ -771,22 +1286,18 @@ void Menu::draw_sound(int window_width, int window_height, const Values &values,
     out.y = std::max(0, (window_height - out.height) / 2);
     out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
     Canvas c{out};
-    const int frame = std::max(1, s / 2);
-    c.fill(0, 0, out.width, frame, kFrame);
-    c.fill(0, out.height - frame, out.width, frame, kFrame);
-    c.fill(0, 0, frame, out.height, kFrame);
-    c.fill(out.width - frame, 0, frame, out.height, kFrame);
+    c.panel();
     const auto fit_text = [](const std::string &t, int max) { return static_cast<int>(t.size()) <= max ? t : t.substr(0, static_cast<std::size_t>(max - 3)) + "..."; };
     const auto choice = [&](const std::string &t) { return "< " + fit_text(t, value_chars - 4) + " >"; };
     const std::string shown[kSoundRowCount] = {
-        "", choice(values.mute ? "on" : "off"), choice(values.mute_background ? "on" : "off"),
+        "", choice(values.mute ? "on" : "off"), choice(values.music ? "on" : "off"), choice(values.mute_background ? "on" : "off"),
         values.device_locked ? "set outside the menu" : choice(values.sound_device),
         values.slow_locked ? std::string(values.sound_as_it_comes ? "as it comes" : "stretched") + " (set outside)" : choice(values.sound_as_it_comes ? "as it comes" : "stretched")};
     const int text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s, value_x = text_x + value_col * 6 * s;
     int y = page.space.edge * s;
-    c.text(text_x, y, s, kTitleText, kTitle);
+    c.text(text_x, y, s * kTitleSize, kTitleText, kTitle);
     y += page.space.title * s;
-    c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
+    c.rule(pad * s, y, inner_w, std::max(1, s / 2));
     y += page.space.after_line * s;
     entry_x_ = out.x + pad * s;
     entry_w_ = inner_w;
@@ -795,7 +1306,7 @@ void Menu::draw_sound(int window_width, int window_height, const Values &values,
     for (int i = 0; i < kSoundRowCount; ++i, y += row_h) {
         const bool lit = i == selected_;
         const std::uint32_t color = lit ? kBarText : kText;
-        if (lit) c.fill(pad * s, y, inner_w, row_h, kBar);
+        if (lit) c.bar(pad * s, y, inner_w, row_h);
         c.text(text_x, y + text_dy, s, kLabels[i], color);
         c.text(value_x, y + text_dy, s, shown[i], color);
         if (kSoundRows[i] != Command::volume) continue;
@@ -815,10 +1326,10 @@ void Menu::draw_sound(int window_width, int window_height, const Values &values,
     }
     y += page.space.gap * s;
     footer_y_ = out.y + y;
-    if (selected_ == kSoundRowCount) c.fill(pad * s, y, inner_w, row_h, kBar);
+    if (selected_ == kSoundRowCount) c.bar(pad * s, y, inner_w, row_h);
     c.text(text_x, y + text_dy, s, "Back", selected_ == kSoundRowCount ? kBarText : kText);
     y += row_h + page.space.before_line * s;
-    c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
+    c.rule(pad * s, y, inner_w, std::max(1, s / 2));
     y += page.space.below_line * s;
     // the line below the rows: the highlighted row's help, or what is special about it now
     const Command at = selected_ < kSoundRowCount ? kSoundRows[selected_] : Command::none;
@@ -881,17 +1392,13 @@ void Menu::draw_lobby(int window_width, int window_height, const Values &values,
     out.y = std::max(0, (window_height - out.height) / 2);
     out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
     Canvas c{out};
-    const int frame = std::max(1, scale / 2);
-    c.fill(0, 0, out.width, frame, kFrame);
-    c.fill(0, out.height - frame, out.width, frame, kFrame);
-    c.fill(0, 0, frame, out.height, kFrame);
-    c.fill(out.width - frame, 0, frame, out.height, kFrame);
+    c.panel();
     const int text_x = (pad + bar_pad) * scale;
     const int inner_w = out.width - 2 * pad * scale;
     int y = pad * scale;
     c.text(text_x, y, scale, title, kTitle);
     y += 8 * scale + 6 * scale;
-    c.fill(pad * scale, y, inner_w, std::max(1, scale / 2), kFrame);
+    c.rule(pad * scale, y, inner_w, std::max(1, scale / 2));
     y += 5 * scale;
     const std::string game = "Current: " + values.lobby_game_id + " " + (values.lobby_pal ? "PAL" : "NTSC") +
                              " | discovered: " + std::to_string(values.lobby_rooms.size());
@@ -910,12 +1417,12 @@ void Menu::draw_lobby(int window_width, int window_height, const Values &values,
         if (i < 2) lit = selected_ == static_cast<int>(i);
         else if (i == lines.size() - 1) lit = selected_ == lobby_rooms_ + 2;
         else lit = selected_ == 2 + lobby_top_ + static_cast<int>(i) - 2;
-        if (lit) c.fill(pad * scale, y, inner_w, bar_h * scale, kBar);
+        if (lit) c.bar(pad * scale, y, inner_w, bar_h * scale);
         c.text(text_x, y + 3 * scale, scale, trim(lines[i]), lit ? kBarText : kText);
         y += bar_h * scale;
     }
     y += 5 * scale;
-    c.fill(pad * scale, y, inner_w, std::max(1, scale / 2), kFrame);
+    c.rule(pad * scale, y, inner_w, std::max(1, scale / 2));
     y += 5 * scale;
     const std::string status = values.lobby_status.empty()
         ? "JOIN = waiting; FULL = two players; OTHER = different game/region"
@@ -925,7 +1432,195 @@ void Menu::draw_lobby(int window_width, int window_height, const Values &values,
     c.text(text_x, y, scale, hint, kDim);
 }
 
+void Menu::draw_view(int window_width, int window_height, const Values &values, Picture &out) {
+    static const char *const kLabels[kViewRowCount] = {"Yellow shots", "Show the hitbox", "Hue", "Saturation", "Brightness", "Transparency"};
+    static const char *const kHelp[kViewRowCount + 1] = {"The small grey shots in bright yellow.",
+                                                         "A dot on the one point of the ship that can be hit.",
+                                                         "The dot's colour: red, yellow, green, blue, pink.",
+                                                         "0%: white or grey. 100%: the full colour.",
+                                                         "0%: black.",
+                                                         "How much of the game shows through the dot.", ""};
+    constexpr int kChars = 58;
+    const int pad = 8, bar_pad = 5, units_w = 2 * pad + 2 * bar_pad + kChars * 6;
+    const PageSize page = page_size(window_width, window_height, {units_w, 238, 14, kViewRowCount + 1, 0, 0, 1, 2});
+    const int s = page.letters, row_h = page.row, text_dy = page.text_y();
+    out.width = units_w * s;
+    out.height = page.height;
+    out.x = std::max(0, (window_width - out.width) / 2);
+    out.y = std::max(0, (window_height - out.height) / 2);
+    out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
+    Canvas c{out};
+    c.panel();
+    const int text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s, value_x = text_x + 20 * 6 * s;
+    int y = page.space.edge * s;
+    c.text(text_x, y, s * kTitleSize, "Hitbox and shots", kTitle);
+    y += page.space.title * s;
+    c.rule(pad * s, y, inner_w, std::max(1, s / 2));
+    y += page.space.after_line * s;
+    entry_x_ = out.x + pad * s;
+    entry_w_ = inner_w;
+    entry_h_ = row_h;
+    rows_y_ = out.y + y;
+    const int numbers[kViewRowCount] = {0, 0, values.hitbox_hue, values.hitbox_saturation, values.hitbox_brightness, values.hitbox_transparency};
+    for (int i = 0; i < kViewRowCount; ++i, y += row_h) {
+        const bool lit = i == selected_;
+        const std::uint32_t color = lit ? kBarText : kText;
+        if (lit) c.bar(pad * s, y, inner_w, row_h);
+        c.text(text_x, y + text_dy, s, kLabels[i], color);
+        if (i < 2) {
+            c.text(value_x, y + text_dy, s, (i ? values.hitbox : values.yellow_shots) ? "< on >" : "< off >", color);
+            continue;
+        }
+        // the bar: 18 blocks for the hue (20 degrees each), 20 for the others (5 percent each)
+        const int blocks = i == 2 ? 18 : 20, step = i == 2 ? 20 : 5, block = 6 * s;
+        for (int b = 0; b < blocks; ++b) {
+            if (i == 2) {  // the colours themselves, the chosen one in full height
+                const auto part = [&](int off) { const int h = (b * 20 + off) % 360, d = h < 180 ? h : 360 - h; return std::clamp((120 - d) * 255 / 60, 0, 255); };
+                const std::uint32_t hue = rgba(part(0), part(240), part(120), 255);
+                const bool now = numbers[i] / step == b;
+                c.fill(value_x + b * block, y + (now ? std::max(0, text_dy - s) : text_dy + 2 * s), block - s, now ? 9 * s : 3 * s, hue);
+            } else if (numbers[i] >= (b + 1) * step) c.fill(value_x + b * block, y + text_dy, block - s, 7 * s, color);
+            else c.fill(value_x + b * block, y + text_dy + 3 * s, block - s, 2 * s, lit ? kBarDim : kDim);
+        }
+        c.text(value_x + 21 * block, y + text_dy, s, std::to_string(numbers[i]) + (i == 2 ? "" : "%"), color);
+    }
+    // the dot as it looks, large, on dark and on light
+    const int side = 3 * row_h, px = out.width - (pad + 4) * s - side, py = rows_y_ - out.y + 3 * row_h + (3 * row_h - side) / 2;
+    for (int j = 0; j < side; ++j)
+        for (int i = 0; i < side; ++i) {
+            const int dx = 2 * i - side + 1, dy = 2 * j - side + 1, d = dx * dx + dy * dy, in = side * 11 / 20, rim = side * 15 / 20;
+            const std::uint32_t under = i < side / 2 ? rgba(44, 48, 56, 255) : rgba(196, 190, 178, 255), dot = d <= in * in ? values.hitbox_color : values.hitbox_color & 0xFF000000u;
+            const int a = d <= rim * rim ? static_cast<int>(dot >> 24) : 0;
+            const auto mix = [&](int shift) { return (static_cast<int>(under >> shift & 255u) * (255 - a) + static_cast<int>(dot >> shift & 255u) * a) / 255; };
+            c.fill(px + i, py + j, 1, 1, rgba(mix(0), mix(8), mix(16), 255));
+        }
+    y += page.space.gap * s;
+    footer_y_ = out.y + y;
+    if (selected_ == kViewRowCount) c.bar(pad * s, y, inner_w, row_h);
+    c.text(text_x, y + text_dy, s, "Back", selected_ == kViewRowCount ? kBarText : kText);
+    y += row_h + page.space.before_line * s;
+    c.rule(pad * s, y, inner_w, std::max(1, s / 2));
+    y += page.space.below_line * s;
+    c.text(text_x, y, s, kHelp[selected_], kTitle);
+    y += page.space.print * s;
+    c.text(text_x, y, s, "Left / right: change     Esc / Circle: back", kDim);
+}
+
+void Menu::draw_replays(int window_width, int window_height, const Values &values, Picture &out) {
+    constexpr int kChars = 69, kRows = 10;
+    set_replays(static_cast<int>(values.replays.size()), values.replay_on);
+    const int pad = 8, bar_pad = 5, units_w = 2 * pad + 2 * bar_pad + kChars * 6;
+    const int list = std::max(1, std::min(replay_rows_, kRows)), extra = replay_on_ ? 1 : 0;
+    const PageSize page = page_size(window_width, window_height, {units_w, 238, 14, 1 + extra, list, 1, 1, 2, kRows + 2});
+    const int s = page.letters, row_h = page.row, text_dy = page.text_y();
+    replay_shown_ = std::max(1, page.scrolling);
+    fit_replays();
+    out.width = units_w * s;
+    out.height = page.height;
+    out.x = std::max(0, (window_width - out.width) / 2);
+    out.y = std::max(0, (window_height - out.height) / 2);
+    out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
+    Canvas c{out};
+    c.panel();
+    const int text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s;
+    int y = page.space.edge * s;
+    c.text(text_x, y, s * kTitleSize, "Replays", kTitle);
+    if (replay_rows_ > replay_shown_) {
+        const std::string where = std::to_string(replay_top_ + 1) + "-" + std::to_string(replay_top_ + replay_shown_) + " of " + std::to_string(replay_rows_);
+        c.text(out.width - text_x - static_cast<int>(where.size()) * 6 * s + s, y, s, where, kDim);
+    }
+    y += page.space.title * s;
+    c.rule(pad * s, y, inner_w, std::max(1, s / 2));
+    y += page.space.after_line * s;
+    entry_x_ = out.x + pad * s;
+    entry_w_ = inner_w;
+    entry_h_ = row_h;
+    const auto row = [&](int index, const std::string &text, bool dim = false) {
+        const bool lit = index == selected_;
+        if (lit) c.bar(pad * s, y, inner_w, row_h);
+        c.text(text_x, y + text_dy, s, text.substr(0, kChars), lit ? kBarText : dim ? kDim : kText);
+        y += row_h;
+    };
+    header_y_ = out.y + y;
+    if (replay_on_) row(0, "Stop the replay and go back to your game");
+    rows_y_ = out.y + y;
+    if (!replay_rows_) row(-1, "None yet. One is saved by itself at every game over.", true);
+    for (int i = replay_top_; i < std::min(replay_rows_, replay_top_ + replay_shown_); ++i)
+        row(i + extra, replay_armed_ == i ? "Delete this replay?  Delete / Square again: yes" : values.replays[static_cast<std::size_t>(i)]);
+    y += page.space.gap * s;
+    footer_y_ = out.y + y;
+    row(replay_rows_ + extra, "Back");
+    y += page.space.before_line * s;
+    c.rule(pad * s, y, inner_w, std::max(1, s / 2));
+    y += page.space.below_line * s;
+    c.text(text_x, y, s, "Enter / Cross: watch   Delete / Square: delete   Esc / Circle: back", kTitle);
+    y += page.space.print * s;
+    c.text(text_x, y, s, "While one plays: hold Right to go faster, Esc / Circle to stop.", kDim);
+}
+
+void Menu::draw_hud(int window_width, int window_height, bool wide, const Hud &hud, const std::string &note, Picture &out) {
+    // the game's picture in the window
+    int pw = window_width, ph = wide ? window_width * 9 / 16 : window_width * 3 / 4;
+    if (ph > window_height) { ph = window_height; pw = wide ? window_height * 16 / 9 : window_height * 4 / 3; }
+    const int px = (window_width - pw) / 2, py = (window_height - ph) / 2, s = std::clamp((ph + 60) / 360, 1, 6), edge = 7 * s;
+    Picture top;
+    if (!note.empty()) draw_note(window_width, window_height, note, top);
+    const int strip_h = 22 * s, strip_y = std::max(0, py + ph - edge - strip_h);
+    out.x = note.empty() ? px : std::min(px, top.x);
+    out.y = note.empty() ? strip_y : std::min(strip_y, top.y);
+    out.width = (note.empty() ? px + pw : std::max(px + pw, top.x + top.width)) - out.x;
+    out.height = std::min(window_height, strip_y + strip_h) - out.y;
+    out.rgba.assign(static_cast<std::size_t>(out.width) * std::max(0, out.height), 0);
+    if (!note.empty())
+        for (int j = 0; j < top.height && top.y - out.y + j < out.height; ++j)
+            std::copy_n(top.rgba.begin() + j * top.width, top.width, out.rgba.begin() + (top.y - out.y + j) * out.width + top.x - out.x);
+    Canvas c{out};
+    const auto shadowed = [&](int x, int y, const std::string &text, std::uint32_t color) { c.text(x, y, s, text, color, true); };
+    const int y = strip_y - out.y, left = px - out.x + edge, right = px - out.x + pw - edge;
+    if (hud.rank) {
+        const float part = hud.top > 0 ? std::clamp(hud.value / hud.top, 0.0f, 1.0f) : 0.0f;
+        // blue, yellow, red as it climbs
+        const std::uint32_t color = part < 0.5f ? mix(rgba(96, 176, 255, 255), rgba(255, 220, 80, 255), 2 * part) : mix(rgba(255, 220, 80, 255), rgba(255, 70, 50, 255), 2 * part - 1);
+        char text[24];
+        std::snprintf(text, sizeof text, "Rank %.2f", static_cast<double>(hud.value));
+        shadowed(left, y + s, text, kText);
+        const int bar_w = 58 * s, bar_y = y + 11 * s, bar_h = 7 * s, in = std::max(1, s), wide = bar_w - 2 * in;
+        c.fill(left - 1, bar_y - 1, bar_w + 2, bar_h + 2, rgba(0, 0, 0, 120));
+        c.cell(left, bar_y, bar_w, bar_h, 0);
+        c.fill(left + in, bar_y + in, wide, bar_h - 2 * in, rgba(8, 8, 40, 200));
+        for (int j = 0; j < bar_h - 2 * in; ++j)
+            c.fill(left + in, bar_y + in + j, static_cast<int>(static_cast<float>(wide) * part + 0.5f), 1, mix(mix(color, kText, 0.45f), color, static_cast<float>(j) / static_cast<float>(bar_h - 2 * in)));
+        // where it is heading: the game lets it climb to this mark
+        const int mark = hud.top > 0 ? static_cast<int>(static_cast<float>(wide - s) * std::clamp(hud.aim / hud.top, 0.0f, 1.0f)) : 0;
+        c.fill(left + in + mark, bar_y, s, bar_h, kText);
+    }
+    if (hud.fast && !hud.replay) shadowed(right - 23 * s, y + 6 * s, ">>4x", kGold);
+    if (hud.replay) {
+        const std::string title = hud.out_of_step ? "REPLAY - out of step" : hud.fast ? "REPLAY >>" : "REPLAY";
+        const auto width = [&](const std::string &t) { return static_cast<int>(t.size()) * 6 * s - s; };
+        shadowed(right - width(title), y + s, title, hud.out_of_step ? rgba(255, 110, 90, 255) : kTitle);
+        shadowed(right - width(hud.time), y + 12 * s, hud.time, kText);
+    }
+}
+
 void Menu::draw(int window_width, int window_height, const Values &values, Picture &out) {
+    draw_page(window_width, window_height, values, out);
+    over_dark(window_width, window_height, out);
+}
+
+void Menu::draw_page(int window_width, int window_height, const Values &values, Picture &out) {
+    if (page_ == Page::saves) {
+        draw_saves(window_width, window_height, values, out);
+        return;
+    }
+    if (page_ == Page::view) {
+        draw_view(window_width, window_height, values, out);
+        return;
+    }
+    if (page_ == Page::replays) {
+        draw_replays(window_width, window_height, values, out);
+        return;
+    }
     if (page_ == Page::sound) {
         draw_sound(window_width, window_height, values, out);
         return;
@@ -938,8 +1633,8 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
         draw_lobby(window_width, window_height, values, out);
         return;
     }
-    static const std::string kTitleText = "Quick menu - the game waits", kHint = "Enter / Cross: OK     F1 / Esc / Circle: back",
-                             kLicense[] = {"Free software, GPL-3.0-or-later, no warranty", "Source: github.com/exoteric33/ps2-native-recomp"};
+    static const std::string kTitleText = "Menu", kHint = "Enter / Cross: OK     F1 / Esc / Circle: back",
+                             kLicense[] = {"Beta 1.0.3 - free software, GPL-3.0-or-later", "Source: github.com/Chvddling/Gradius-V-recomp"};
     std::string lines[kEntries];
     int shown_entries = 0;
     for (int i = 0; i < kEntries; ++i) {
@@ -956,15 +1651,11 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
     out.y = std::max(0, (window_height - out.height) / 2);
     out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
     Canvas c{out};
-    const int frame = std::max(1, s / 2);
-    c.fill(0, 0, out.width, frame, kFrame);
-    c.fill(0, out.height - frame, out.width, frame, kFrame);
-    c.fill(0, 0, frame, out.height, kFrame);
-    c.fill(out.width - frame, 0, frame, out.height, kFrame);
+    c.panel();
     int y = page.space.edge * s;
-    c.text((pad + bar_pad) * s, y, s, kTitleText, kTitle);
+    c.text((pad + bar_pad) * s, y, s * kTitleSize, kTitleText, kTitle);
     y += page.space.title * s;
-    c.fill(pad * s, y, out.width - 2 * pad * s, std::max(1, s / 2), kFrame);
+    c.rule(pad * s, y, out.width - 2 * pad * s, std::max(1, s / 2));
     y += page.space.after_line * s;
     entry_x_ = out.x + pad * s;
     entry_y_ = out.y + y;
@@ -973,14 +1664,14 @@ void Menu::draw(int window_width, int window_height, const Values &values, Pictu
     for (int i = 0; i < kEntries; ++i) {
         if (!visible(i)) continue;
         const bool lit = i == selected_;
-        if (lit) c.fill(pad * s, y, out.width - 2 * pad * s, row_h, kBar);
+        if (lit) c.bar(pad * s, y, out.width - 2 * pad * s, row_h);
         c.text((pad + bar_pad) * s, y + text_dy, s, lines[i], lit ? kBarText : usable(i) ? kText : kDim);
-        const std::string key = kKeys[i];
+        const std::string key = kCommands[i] == Command::load ? cut(values.load_key, 14) : kKeys[i];
         c.text(out.width - (pad + bar_pad) * s - static_cast<int>(key.size()) * 6 * s + s, y + text_dy, s, key, lit ? kBarDim : kDim);
         y += row_h;
     }
     y += page.space.before_line * s;
-    c.fill(pad * s, y, out.width - 2 * pad * s, std::max(1, s / 2), kFrame);
+    c.rule(pad * s, y, out.width - 2 * pad * s, std::max(1, s / 2));
     y += page.space.below_line * s;
     c.text((pad + bar_pad) * s, y, s, kHint, kDim);
     for (const std::string &line : kLicense) c.text((pad + bar_pad) * s, y += page.space.print * s, s, line, kDim);
@@ -999,7 +1690,7 @@ void Menu::draw_note(int window_width, int window_height, const std::string &tex
         else rows.back() += ch;
     }
     std::size_t longest = 0;
-    for (const std::string &r : rows) longest = std::max(longest, r.size());
+    for (const std::string &r : rows) longest = std::max(longest, letters_of(r));
     const int units_w = 2 * pad + static_cast<int>(longest) * 6, units_h = 2 * pad + 8 + (static_cast<int>(rows.size()) - 1) * row;
     const int s = std::clamp(std::min(window_height / 240, window_width * 9 / 10 / units_w), 1, 6);
     out.width = units_w * s;
@@ -1008,13 +1699,9 @@ void Menu::draw_note(int window_width, int window_height, const std::string &tex
     out.y = std::max(0, window_height / 20);
     out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kPanel);
     Canvas c{out};
-    const int frame = std::max(1, s / 2);
-    c.fill(0, 0, out.width, frame, kFrame);
-    c.fill(0, out.height - frame, out.width, frame, kFrame);
-    c.fill(0, 0, frame, out.height, kFrame);
-    c.fill(out.width - frame, 0, frame, out.height, kFrame);
+    c.cell(0, 0, out.width, out.height, 0);
     for (std::size_t i = 0; i < rows.size(); ++i)
-        c.text((out.width - static_cast<int>(rows[i].size()) * 6 * s) / 2, (pad + static_cast<int>(i) * row) * s, s, rows[i], kTitle);
+        c.text((out.width - static_cast<int>(letters_of(rows[i])) * 6 * s) / 2, (pad + static_cast<int>(i) * row) * s, s, rows[i], kBarText);
 }
 
 }  // namespace quickmenu

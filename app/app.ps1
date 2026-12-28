@@ -1032,6 +1032,7 @@ function Get-InstalledVersion {
 
 # A clone made with git is updated with git, and a developer can switch the lookup off.
 function Test-UpdateAllowed {
+    return $false   # Gradius V recomp: the updater would put the general tool over this version
     if ($env:PS2APP_NO_UPDATE_CHECK -eq '1') { return $false }
     if (Test-Path -LiteralPath (Join-Path $Root '.git')) { return $false }
     $true
@@ -1655,7 +1656,7 @@ $U.gamesEmpty = Add-Label $w 'gamesEmpty' 'Nothing built yet. A game you build s
 $U.installProblem = Add-Label $w 'installProblem' '' 40 288 720 150 (New-Font 11.5 $true) $C.Danger
 $U.start = Add-Button $w 'Start' 'Add a game' 240 507 320 54 'primary' 17
 $U.sendReport = Add-Button $w 'SendReport' 'Send a report' 40 512 180 44 'secondary' 11
-$U.privacy = Add-Label $w 'privacy' "Your games are never uploaded: everything stays in this app's folder (about 2 GB of disk space is needed).`nFree software, GPL-3.0-or-later, no warranty. Source: github.com/exoteric33/ps2-native-recomp" 40 562 720 36 (New-Font 9) $C.Muted 'TopCenter'
+$U.privacy = Add-Label $w 'privacy' "Your games are never uploaded: everything stays in this app's folder (about 2 GB of disk space is needed).`nFree software, GPL-3.0-or-later, no warranty. Source: github.com/Chvddling/Gradius-V-recomp" 40 562 720 36 (New-Font 9) $C.Muted 'TopCenter'
 # The games built before: one row each (Play, Extras, and Make it faster while vector programs wait to be compiled). Every built
 # game gets a row. Three rows fit; with more, the rows (gamesContent) move behind the clipping panel (again) when the mouse wheel
 # turns over the list or the scroll bar at its right edge is used, and a row that gets keyboard focus scrolls into view.
@@ -3893,6 +3894,9 @@ function Set-ReportResult([string]$text, $color) {
 # Send: the report as the box shows it, plus the note, to the report inbox in the background. reportTimer picks up the answer, so the
 # window never freezes. Everything that could change the report waits until the answer is there.
 function Start-ReportSend {
+    # Gradius V recomp: reports about this version are not for the general tool's inbox
+    Set-ReportResult 'Not sent. Copy the text above and open an issue at github.com/Chvddling/Gradius-V-recomp' $C.Muted
+    return
     if (-not $State.Report -or $State.ReportJob) { return }
     if ($State.ReportSent[(Get-ReportKey $State.Report.Text)]) { return }
     Set-ButtonEnabled $U.reportSend $false
